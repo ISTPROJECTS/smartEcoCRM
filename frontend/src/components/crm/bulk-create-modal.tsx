@@ -28,11 +28,29 @@ interface BulkCreateModalProps {
   onSuccess: (count: number) => void;
 }
 
+const EMPTY_STAGES: PipelineStage[] = [];
+
+const REQUIRED_FILE_COLUMNS: Record<
+  BulkCreateModalProps["entityType"],
+  Array<{ label: string; aliases: string[] }>
+> = {
+  deal: [{ label: "title", aliases: ["title", "deal_title", "name"] }],
+  contact: [{ label: "first_name (or name)", aliases: ["first_name", "firstname", "name"] }],
+  company: [
+    { label: "name", aliases: ["name", "company_name", "company"] },
+    { label: "website", aliases: ["website"] },
+  ],
+};
+
+function normalizeHeaderKey(key: string): string {
+  return key.replace(/^\uFEFF/, "").toLowerCase().trim().replace(/\s+/g, "_");
+}
+
 export function BulkCreateModal({
   open,
   onOpenChange,
   entityType,
-  stages = [],
+  stages = EMPTY_STAGES,
   onSuccess,
 }: BulkCreateModalProps) {
   const [activeTab, setActiveTab] = React.useState<"grid" | "file">("grid");
@@ -94,11 +112,15 @@ export function BulkCreateModal({
       setFileError(null);
       setUploadedFileName(null);
       setFileParsedRows([]);
-      if (stages.length > 0) {
-        setDealRows((prev) =>
-          prev.map((r) => (!r.stage_id ? { ...r, stage_id: stages[0].id } : r))
-        );
-      }
+    }
+  }, [open]);
+
+  // Populate default stage for empty deal rows when stages arrive
+  React.useEffect(() => {
+    if (open && stages.length > 0) {
+      setDealRows((prev) =>
+        prev.map((r) => (!r.stage_id ? { ...r, stage_id: stages[0].id } : r))
+      );
     }
   }, [open, stages]);
 
@@ -107,8 +129,8 @@ export function BulkCreateModal({
     entityType === "deal"
       ? "Deals"
       : entityType === "contact"
-      ? "Contacts"
-      : "Companies";
+        ? "Contacts"
+        : "Companies";
 
   // --- Helper: Add empty row ---
   function handleAddRow() {
@@ -258,8 +280,9 @@ export function BulkCreateModal({
 
   // --- Helper: Parse CSV File ---
   function parseCSV(text: string) {
-    const lines = text
-      .split(/\r\n|\n/)
+    const cleanText = text.replace(/^\uFEFF/, "");
+    const lines = cleanText
+      .split(/\r\n|\n|\r/)
       .map((l) => l.trim())
       .filter((l) => l.length > 0);
     if (lines.length < 2) {
@@ -267,18 +290,21 @@ export function BulkCreateModal({
     }
 
     // Parse header
-    const headers = parseCSVLine(lines[0]).map((h) => h.toLowerCase().trim());
+    const headers = parseCSVLine(lines[0]).map(normalizeHeaderKey);
 
     const records: any[] = [];
     for (let i = 1; i < lines.length; i++) {
       const values = parseCSVLine(lines[i]);
-      if (values.length === 0 || (values.length === 1 && !values[0])) continue;
+      if (values.length === 0 || values.every((v) => !v.trim())) continue;
 
       const obj: any = {};
       headers.forEach((hdr, idx) => {
+        if (!hdr) return;
         obj[hdr] = values[idx] !== undefined ? values[idx].trim() : "";
       });
-      records.push(obj);
+      if (Object.values(obj).some((v) => String(v ?? "").trim() !== "")) {
+        records.push(obj);
+      }
     }
     return records;
   }
@@ -309,7 +335,10 @@ export function BulkCreateModal({
 
   function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     setFileError(null);
+    setError(null);
     const file = e.target.files?.[0];
+    // Reset input value so re-selecting the same file triggers onChange
+    e.target.value = "";
     if (!file) return;
 
     const lowerName = file.name.toLowerCase();
@@ -335,19 +364,22 @@ export function BulkCreateModal({
           const worksheet = workbook.Sheets[workbook.SheetNames[0]];
           const rawData: any[] = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
 
-          if (!rawData || rawData.length === 0) {
+          // Normalize keys to lowercase underscore-separated and skip completely blank rows
+          const normalized = rawData
+            .map((row) => {
+              const obj: any = {};
+              for (const [key, val] of Object.entries(row)) {
+                const cleanKey = normalizeHeaderKey(key);
+                if (!cleanKey) continue;
+                obj[cleanKey] = val !== undefined && val !== null ? val : "";
+              }
+              return obj;
+            })
+            .filter((obj) => Object.values(obj).some((v) => String(v ?? "").trim() !== ""));
+
+          if (normalized.length === 0) {
             throw new Error("No data records found in the uploaded Excel worksheet.");
           }
-
-          // Normalize keys to lowercase trimmed
-          const normalized = rawData.map((row) => {
-            const obj: any = {};
-            for (const [key, val] of Object.entries(row)) {
-              const cleanKey = key.toLowerCase().trim();
-              obj[cleanKey] = val !== undefined && val !== null ? val : "";
-            }
-            return obj;
-          });
 
           setFileParsedRows(normalized);
         } catch (err: any) {
@@ -459,9 +491,24 @@ export function BulkCreateModal({
         throw new Error("Please select and upload a valid Excel (.xls, .xlsx) or .csv file first.");
       }
 
+      const uploadedColumns = new Set(Object.keys(fileParsedRows[0] || {}));
+      const missingColumns = REQUIRED_FILE_COLUMNS[entityType]
+        .filter((req) => !req.aliases.some((alias) => uploadedColumns.has(alias)))
+        .map((req) => req.label);
+
+      if (missingColumns.length > 0) {
+        throw new Error(
+          `Invalid file format for ${entityTitle}. Missing required column(s): ${missingColumns.join(", ")}. Please use the ${entityTitle} XLS/CSV template.`
+        );
+      }
+
       if (entityType === "deal") {
         const defaultStageId = stages[0]?.id;
-        const payload = fileParsedRows.map((row) => {
+        const payload = fileParsedRows.map((row, idx) => {
+          const title = String(row.title || row.deal_title || row.name || "").trim();
+          if (!title) {
+            throw new Error(`Deal title is required in row ${idx + 1}.`);
+          }
           let closeDateISO: string | undefined = undefined;
           if (row.expected_close_date) {
             if (row.expected_close_date instanceof Date) {
@@ -483,7 +530,7 @@ export function BulkCreateModal({
               : parseFloat(String(rawAmount || "0")) || 0.0;
 
           return {
-            title: String(row.title || row.deal_title || row.name || "Untitled Deal").trim(),
+            title,
             amount: numAmount,
             currency: String(row.currency || "INR").toUpperCase().trim(),
             stage_id: defaultStageId || undefined,
@@ -495,19 +542,22 @@ export function BulkCreateModal({
         onSuccess(res.created_count);
         onOpenChange(false);
       } else if (entityType === "contact") {
-        const payload = fileParsedRows.map((row) => {
+        const payload = fileParsedRows.map((row, idx) => {
           let firstName = String(row.first_name || row.firstname || "").trim();
           let lastName = String(row.last_name || row.lastname || "").trim();
           if (!firstName && row.name) {
-            const parts = String(row.name).trim().split(" ");
-            firstName = parts[0];
+            const parts = String(row.name).trim().split(/\s+/);
+            firstName = parts[0] || "";
             lastName = parts.slice(1).join(" ");
           }
+          if (!firstName) {
+            throw new Error(`First name is required for contact in row ${idx + 1}.`);
+          }
           return {
-            first_name: firstName || "Unknown",
-            last_name: lastName || undefined,
+            first_name: firstName,
+            last_name: lastName || "User",
             email: row.email ? String(row.email).trim() : undefined,
-            phone: row.phone ? String(row.phone).trim() : undefined,
+            phone: row.phone !== undefined && row.phone !== "" ? String(row.phone).trim() : undefined,
             job_title:
               row.job_title || row.jobtitle || row.title
                 ? String(row.job_title || row.jobtitle || row.title).trim()
@@ -518,18 +568,27 @@ export function BulkCreateModal({
         onSuccess(res.created_count);
         onOpenChange(false);
       } else {
-        const missingWebsite = fileParsedRows.find((row) => !row.website || !String(row.website).trim());
-        if (missingWebsite) {
-          const cName = String(missingWebsite.name || missingWebsite.company_name || missingWebsite.company || "Row");
-          throw new Error(`Website URL is required for company "${cName}".`);
-        }
-        const payload = fileParsedRows.map((row) => ({
-          name: String(row.name || row.company_name || row.company || "Untitled Company").trim(),
-          industry: row.industry ? String(row.industry).trim() : undefined,
-          phone: row.phone ? String(row.phone).trim() : undefined,
-          email: row.email ? String(row.email).trim() : undefined,
-          website: String(row.website).trim(),
-        }));
+        const payload = fileParsedRows.map((row, idx) => {
+          const name = String(row.name || row.company_name || row.company || "").trim();
+          if (!name) {
+            throw new Error(`Company name is required in row ${idx + 1}.`);
+          }
+          const website = row.website !== undefined && row.website !== null ? String(row.website).trim() : "";
+          if (!website) {
+            throw new Error(`Website URL is required for company "${name}" (row ${idx + 1}).`);
+          }
+          const dom = extractDomain(website);
+          if (!dom || (!dom.includes(".") && dom !== "localhost")) {
+            throw new Error(`Please provide a valid website URL or domain for company "${name}" (row ${idx + 1}).`);
+          }
+          return {
+            name,
+            industry: row.industry ? String(row.industry).trim() : undefined,
+            phone: row.phone !== undefined && row.phone !== "" ? String(row.phone).trim() : undefined,
+            email: row.email ? String(row.email).trim() : undefined,
+            website,
+          };
+        });
         const res = await api.bulkCreateCompanies(payload);
         onSuccess(res.created_count);
         onOpenChange(false);
@@ -546,9 +605,8 @@ export function BulkCreateModal({
     entityType === "deal"
       ? dealRows.filter((r) => r.title.trim().length > 0).length
       : entityType === "contact"
-      ? contactRows.filter((r) => r.first_name.trim().length > 0).length
-      : companyRows.filter((r) => r.name.trim().length > 0).length;
-
+        ? contactRows.filter((r) => r.first_name.trim().length > 0).length
+        : companyRows.filter((r) => r.name.trim().length > 0).length;
   return (
     <Dialog
       open={open}
@@ -564,11 +622,10 @@ export function BulkCreateModal({
             <button
               type="button"
               onClick={() => setActiveTab("grid")}
-              className={`flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                activeTab === "grid"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+              className={`flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all ${activeTab === "grid"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+                }`}
             >
               <Table className="h-3.5 w-3.5" />
               <span>Multi-Row Grid Entry</span>
@@ -576,11 +633,10 @@ export function BulkCreateModal({
             <button
               type="button"
               onClick={() => setActiveTab("file")}
-              className={`flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                activeTab === "file"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+              className={`flex items-center gap-2 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-all ${activeTab === "file"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+                }`}
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               <span>XLS / CSV Upload</span>
