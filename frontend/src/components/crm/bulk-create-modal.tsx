@@ -46,6 +46,16 @@ function normalizeHeaderKey(key: string): string {
   return key.replace(/^\uFEFF/, "").toLowerCase().trim().replace(/\s+/g, "_");
 }
 
+function buildCustomFields(entries: Array<[string, any]>): Record<string, any> | undefined {
+  const result: Record<string, any> = {};
+  for (const [key, val] of entries) {
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      result[key] = String(val).trim();
+    }
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 export function BulkCreateModal({
   open,
   onOpenChange,
@@ -542,7 +552,28 @@ export function BulkCreateModal({
         onSuccess(res.created_count);
         onOpenChange(false);
       } else if (entityType === "contact") {
-        const payload = fileParsedRows.map((row, idx) => {
+        const companyByName = new Map<string, string>();
+        const companyByDomain = new Map<string, string>();
+        const hasCompanyColumn = fileParsedRows.some(
+          (row) => String(row.company || row.company_name || "").trim().length > 0
+        );
+
+        if (hasCompanyColumn) {
+          try {
+            const existing = await api.getCompanies({ limit: 100 });
+            for (const comp of existing.items || []) {
+              if (comp.name) companyByName.set(comp.name.trim().toLowerCase(), comp.id);
+              const dom = extractDomain(comp.website);
+              if (dom) companyByDomain.set(dom, comp.id);
+            }
+          } catch {
+            // Continue without preloaded companies
+          }
+        }
+
+        const payload = [];
+        for (let idx = 0; idx < fileParsedRows.length; idx++) {
+          const row = fileParsedRows[idx];
           let firstName = String(row.first_name || row.firstname || "").trim();
           let lastName = String(row.last_name || row.lastname || "").trim();
           if (!firstName && row.name) {
@@ -553,17 +584,65 @@ export function BulkCreateModal({
           if (!firstName) {
             throw new Error(`First name is required for contact in row ${idx + 1}.`);
           }
-          return {
+
+          const rawEmail = row.email ?? row["e-mail"] ?? row.e_mail;
+          const rawPhone = row.phone ?? row.phone_number ?? row.mobile;
+          const rawJobTitle = row.job_title || row.jobtitle || row.position || row.title;
+          const rawStage = row.stage || row.lifecycle_stage;
+          const rawCompany = String(row.company || row.company_name || "").trim();
+          const rawWebsite = String(row.website || "").trim();
+          const rawAddress = String(row.address || row.contact_address || "").trim();
+
+          let resolvedCompanyId: string | undefined = undefined;
+          if (rawCompany) {
+            const nameKey = rawCompany.toLowerCase();
+            const domKey = extractDomain(rawWebsite);
+            resolvedCompanyId =
+              companyByName.get(nameKey) ||
+              (domKey ? companyByDomain.get(domKey) : undefined);
+
+            if (!resolvedCompanyId && domKey && (domKey.includes(".") || domKey === "localhost")) {
+              try {
+                const createdCompany = await api.createCompany({
+                  name: rawCompany,
+                  website: rawWebsite,
+                  address: rawAddress || undefined,
+                });
+                resolvedCompanyId = createdCompany.id;
+                companyByName.set(nameKey, createdCompany.id);
+                companyByDomain.set(domKey, createdCompany.id);
+              } catch {
+                // If company creation fails (e.g. duplicate domain), leave company_id unset
+              }
+            }
+          }
+
+          const customFields = buildCustomFields([
+            ["website", rawWebsite],
+            ["address", rawAddress],
+            ["contact_type", row.contact_type],
+            ["source", row.source],
+            ["source_info", row.source_info || row.source_information],
+            ["linkedin", row.linkedin || row.linkedin_link],
+            ["responsible", row.responsible || row.responsible_person],
+            ["salutation", row.salutation],
+            ["second_name", row.second_name],
+            ["messenger", row.messenger],
+            ["details", row.details],
+            ["comment", row.comment],
+          ]);
+
+          payload.push({
             first_name: firstName,
             last_name: lastName || "User",
-            email: row.email ? String(row.email).trim() : undefined,
-            phone: row.phone !== undefined && row.phone !== "" ? String(row.phone).trim() : undefined,
-            job_title:
-              row.job_title || row.jobtitle || row.title
-                ? String(row.job_title || row.jobtitle || row.title).trim()
-                : undefined,
-          };
-        });
+            email: rawEmail ? String(rawEmail).trim() : undefined,
+            phone: rawPhone !== undefined && rawPhone !== "" ? String(rawPhone).trim() : undefined,
+            job_title: rawJobTitle ? String(rawJobTitle).trim() : undefined,
+            stage: rawStage ? String(rawStage).trim() : undefined,
+            company_id: resolvedCompanyId,
+            custom_fields: customFields,
+          });
+        }
         const res = await api.bulkCreateContacts(payload);
         onSuccess(res.created_count);
         onOpenChange(false);
@@ -581,12 +660,35 @@ export function BulkCreateModal({
           if (!dom || (!dom.includes(".") && dom !== "localhost")) {
             throw new Error(`Please provide a valid website URL or domain for company "${name}" (row ${idx + 1}).`);
           }
+
+          const rawEmail = row.email ?? row["e-mail"] ?? row.e_mail ?? row.company_email;
+          const rawPhone = row.phone ?? row.phone_number ?? row.main_phone;
+          const rawAddress = row.address || row.office_address || row.company_address;
+          const rawStage = row.stage || row.lifecycle_stage;
+
+          const customFields = buildCustomFields([
+            ["company_type", row.company_type || row.contact_type],
+            ["linkedin", row.linkedin || row.linkedin_link || row.company_linkedin_link],
+            ["source_of_data", row.source_of_data || row.source],
+            ["responsible", row.responsible || row.responsible_person],
+            ["annual_revenue", row.annual_revenue],
+            ["currency", row.currency],
+            ["employees_count", row.employees_count],
+            ["messenger", row.messenger],
+            ["tags", row.tags],
+            ["details", row.details],
+            ["comment", row.comment],
+          ]);
+
           return {
             name,
             industry: row.industry ? String(row.industry).trim() : undefined,
-            phone: row.phone !== undefined && row.phone !== "" ? String(row.phone).trim() : undefined,
-            email: row.email ? String(row.email).trim() : undefined,
+            phone: rawPhone !== undefined && rawPhone !== "" ? String(rawPhone).trim() : undefined,
+            email: rawEmail ? String(rawEmail).trim() : undefined,
             website,
+            address: rawAddress ? String(rawAddress).trim() : undefined,
+            stage: rawStage ? String(rawStage).trim() : undefined,
+            custom_fields: customFields,
           };
         });
         const res = await api.bulkCreateCompanies(payload);

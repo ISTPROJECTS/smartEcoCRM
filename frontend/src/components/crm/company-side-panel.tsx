@@ -42,6 +42,7 @@ interface CompanySidePanelProps {
   open: boolean;
   onClose: () => void;
   isCreateMode?: boolean;
+  initialEditMode?: boolean;
   currentUser?: User | null;
   onSaved: (company: Company) => void;
 }
@@ -112,12 +113,13 @@ export function CompanySidePanel({
   open,
   onClose,
   isCreateMode = false,
+  initialEditMode = false,
   currentUser,
   onSaved,
 }: CompanySidePanelProps) {
   // Section Edit State: "none" | section.id | "all"
   const [editingSection, setEditingSection] = useState<string>(
-    isCreateMode ? "all" : "none"
+    isCreateMode || initialEditMode ? "all" : "none"
   );
 
   // Form Configuration State
@@ -132,7 +134,7 @@ export function CompanySidePanel({
             return ensureCompanySectionsHaveStage(parsed);
           }
         }
-      } catch {}
+      } catch { }
     }
     return ensureCompanySectionsHaveStage(DEFAULT_COMPANY_SECTIONS);
   });
@@ -207,7 +209,7 @@ export function CompanySidePanel({
         .then((res) => {
           setAllContacts(res.items || []);
         })
-        .catch(() => {});
+        .catch(() => { });
 
       if (company?.id) {
         if (company?.contacts && company.contacts.length > 0) {
@@ -221,7 +223,7 @@ export function CompanySidePanel({
             setAssociatedContacts(list);
             setSelectedContactIds(list.map((c) => c.id));
           })
-          .catch(() => {});
+          .catch(() => { });
       } else {
         setAssociatedContacts([]);
         setSelectedContactIds([]);
@@ -272,7 +274,7 @@ export function CompanySidePanel({
       setAddContactSuccess("Contact linked successfully.");
       setTimeout(() => setAddContactSuccess(null), 3000);
 
-      api.getCompany(company.id).then(onSaved).catch(() => {});
+      api.getCompany(company.id).then(onSaved).catch(() => { });
     } catch (err: any) {
       setAddContactError(err.detail || err.message || "Failed to link contact.");
     } finally {
@@ -311,7 +313,7 @@ export function CompanySidePanel({
       setTimeout(() => setAddContactSuccess(null), 3000);
 
       if (company?.id) {
-        api.getCompany(company.id).then(onSaved).catch(() => {});
+        api.getCompany(company.id).then(onSaved).catch(() => { });
       }
     } catch (err: any) {
       setAddContactError(err.detail || err.message || "Failed to create contact.");
@@ -326,7 +328,7 @@ export function CompanySidePanel({
       setAssociatedContacts((prev) => prev.filter((c) => c.id !== contactId));
       setSelectedContactIds((prev) => prev.filter((id) => id !== contactId));
       if (company?.id) {
-        api.getCompany(company.id).then(onSaved).catch(() => {});
+        api.getCompany(company.id).then(onSaved).catch(() => { });
       }
     } catch (err: any) {
       console.error("Failed to unlink contact:", err);
@@ -384,7 +386,7 @@ export function CompanySidePanel({
             if (rawCfg) cachedConfig = JSON.parse(rawCfg);
             const rawSec = localStorage.getItem("crm_company_sections");
             if (rawSec) cachedSections = JSON.parse(rawSec);
-          } catch {}
+          } catch { }
         }
 
         const res = await api.getFormConfig("company");
@@ -403,13 +405,13 @@ export function CompanySidePanel({
             setSections(verifiedSecs);
             try {
               localStorage.setItem("crm_company_sections", JSON.stringify(verifiedSecs));
-            } catch {}
+            } catch { }
           } else if (cachedSections && Array.isArray(cachedSections) && cachedSections.length > 0) {
             const verifiedSecs = ensureCompanySectionsHaveStage(cachedSections);
             setSections(verifiedSecs);
             try {
               localStorage.setItem("crm_company_sections", JSON.stringify(verifiedSecs));
-            } catch {}
+            } catch { }
           }
 
           const cleanFields = res.fields_config.filter(
@@ -432,7 +434,7 @@ export function CompanySidePanel({
           setFormConfig(merged);
           try {
             localStorage.setItem("crm_form_config_company", JSON.stringify(merged));
-          } catch {}
+          } catch { }
         } else if (cachedConfig && Array.isArray(cachedConfig)) {
           const mergedCached = [...cachedConfig];
           DEFAULT_COMPANY_FIELDS.forEach((def) => {
@@ -467,7 +469,7 @@ export function CompanySidePanel({
       try {
         localStorage.setItem("crm_form_config_company", JSON.stringify(updatedConfig));
         localStorage.setItem("crm_company_sections", JSON.stringify(updatedSecs));
-      } catch {}
+      } catch { }
     }
     try {
       const sectionEntries: FormFieldConfig[] = updatedSecs.map((s) => ({
@@ -513,7 +515,7 @@ export function CompanySidePanel({
       setTags(cf.tags || "");
       setLinkedin(cf.linkedin || "");
       setCustomFields(cf);
-      setEditingSection("none");
+      setEditingSection(initialEditMode ? "all" : "none");
     } else if (isCreateMode) {
       setName("");
       setStage("Not Contacted");
@@ -538,7 +540,7 @@ export function CompanySidePanel({
       setEditingSection("all");
     }
     setErrors({});
-  }, [company, isCreateMode, open]);
+  }, [company, isCreateMode, initialEditMode, open]);
 
   // Cancel Handler: Discards unsaved values without network requests
   const handleCancel = () => {
@@ -1007,13 +1009,16 @@ export function CompanySidePanel({
           </FormFieldWrapper>
         );
 
-      case "stage":
+      case "stage": {
+        const stageOptions = getFieldOptions("stage", [...COMPANY_STAGES]);
+        const finalStageOptions =
+          stage && !stageOptions.includes(stage) ? [stage, ...stageOptions] : stageOptions;
         return (
           <FormFieldWrapper
             key="stage"
             fieldKey="stage"
             label={getFieldLabel("stage", "Stage")}
-            options={getFieldOptions("stage", [...COMPANY_STAGES])}
+            options={stageOptions}
             onToggleRequired={handleToggleRequired}
             onRemoveField={handleRemoveField}
             onDeleteField={handleDeleteField}
@@ -1025,7 +1030,7 @@ export function CompanySidePanel({
                 onChange={(e) => setStage(e.target.value)}
                 className="h-8 w-full rounded border border-slate-300 px-2.5 text-xs text-slate-800 bg-white outline-none focus:border-[#1c9be8] appearance-none"
               >
-                {getFieldOptions("stage", [...COMPANY_STAGES]).map((st) => (
+                {finalStageOptions.map((st) => (
                   <option key={st} value={st}>
                     {st}
                   </option>
@@ -1035,14 +1040,20 @@ export function CompanySidePanel({
             </div>
           </FormFieldWrapper>
         );
+      }
 
-      case "company_type":
+      case "company_type": {
+        const typeOptions = getFieldOptions("company_type", ["Client", "Partner", "Supplier", "Competitor", "Other"]);
+        const finalTypeOptions =
+          companyType && !typeOptions.includes(companyType)
+            ? [companyType, ...typeOptions]
+            : typeOptions;
         return (
           <FormFieldWrapper
             key="company_type"
             fieldKey="company_type"
             label={getFieldLabel("company_type", "Company type")}
-            options={getFieldOptions("company_type", ["Client", "Partner", "Supplier", "Competitor", "Other"])}
+            options={typeOptions}
             onToggleRequired={handleToggleRequired}
             onRemoveField={handleRemoveField}
             onDeleteField={handleDeleteField}
@@ -1053,7 +1064,7 @@ export function CompanySidePanel({
               onChange={(e) => setCompanyType(e.target.value)}
               className="h-8 w-full rounded border border-slate-300 px-2.5 text-xs text-slate-800 bg-white outline-none focus:border-[#1c9be8]"
             >
-              {getFieldOptions("company_type", ["Client", "Partner", "Supplier", "Competitor", "Other"]).map((t) => (
+              {finalTypeOptions.map((t) => (
                 <option key={t} value={t}>
                   {t}
                 </option>
@@ -1061,24 +1072,30 @@ export function CompanySidePanel({
             </select>
           </FormFieldWrapper>
         );
+      }
 
-      case "industry":
+      case "industry": {
+        const industryOptions = getFieldOptions("industry", [
+          "Information Technology",
+          "Sustainability",
+          "Manufacturing",
+          "Real Estate & Offices",
+          "Education",
+          "Healthcare",
+          "Financial Services",
+          "Retail",
+          "Other",
+        ]);
+        const finalIndustryOptions =
+          industry && !industryOptions.includes(industry)
+            ? [industry, ...industryOptions]
+            : industryOptions;
         return (
           <FormFieldWrapper
             key="industry"
             fieldKey="industry"
             label={getFieldLabel("industry", "Industry")}
-            options={getFieldOptions("industry", [
-              "Information Technology",
-              "Sustainability",
-              "Manufacturing",
-              "Real Estate & Offices",
-              "Education",
-              "Healthcare",
-              "Financial Services",
-              "Retail",
-              "Other",
-            ])}
+            options={industryOptions}
             onToggleRequired={handleToggleRequired}
             onRemoveField={handleRemoveField}
             onDeleteField={handleDeleteField}
@@ -1089,17 +1106,7 @@ export function CompanySidePanel({
               onChange={(e) => setIndustry(e.target.value)}
               className="h-8 w-full rounded border border-slate-300 px-2.5 text-xs text-slate-800 bg-white outline-none focus:border-[#1c9be8]"
             >
-              {getFieldOptions("industry", [
-                "Information Technology",
-                "Sustainability",
-                "Manufacturing",
-                "Real Estate & Offices",
-                "Education",
-                "Healthcare",
-                "Financial Services",
-                "Retail",
-                "Other",
-              ]).map((ind) => (
+              {finalIndustryOptions.map((ind) => (
                 <option key={ind} value={ind}>
                   {ind}
                 </option>
@@ -1107,6 +1114,7 @@ export function CompanySidePanel({
             </select>
           </FormFieldWrapper>
         );
+      }
 
       case "annual_revenue":
         return (
@@ -1349,8 +1357,8 @@ export function CompanySidePanel({
                     placeholder={
                       unselectedContacts.length === 0
                         ? (selectedContactsList.length > 0
-                            ? "All available contacts selected"
-                            : "No contacts available — click Quick Add")
+                          ? "All available contacts selected"
+                          : "No contacts available — click Quick Add")
                         : "Search & choose contact to link..."
                     }
                     searchPlaceholder="Search contacts by name, email, title..."
@@ -1567,23 +1575,22 @@ export function CompanySidePanel({
             <div className="text-[11px] font-medium text-slate-400">Lifecycle Stage</div>
             <div className="mt-1">
               <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-semibold border ${
-                  stage === "Deal Won"
+                className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-semibold border ${stage === "Deal Won"
                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                     : stage === "Lost / Not Interested"
-                    ? "bg-rose-50 text-rose-700 border-rose-200"
-                    : stage === "Negotiation"
-                    ? "bg-orange-50 text-orange-700 border-orange-200"
-                    : stage === "Proposal Shared"
-                    ? "bg-purple-50 text-purple-700 border-purple-200"
-                    : stage === "Meeting Scheduled & Discussion"
-                    ? "bg-amber-50 text-amber-700 border-amber-200"
-                    : stage === "Responded"
-                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
-                    : stage === "Contacted (LinkedIn & Email )"
-                    ? "bg-sky-50 text-sky-700 border-sky-200"
-                    : "bg-slate-100 text-slate-700 border-slate-200"
-                }`}
+                      ? "bg-rose-50 text-rose-700 border-rose-200"
+                      : stage === "Negotiation"
+                        ? "bg-orange-50 text-orange-700 border-orange-200"
+                        : stage === "Proposal Shared"
+                          ? "bg-purple-50 text-purple-700 border-purple-200"
+                          : stage === "Meeting Scheduled & Discussion"
+                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                            : stage === "Responded"
+                              ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                              : stage === "Contacted (LinkedIn & Email )"
+                                ? "bg-sky-50 text-sky-700 border-sky-200"
+                                : "bg-slate-100 text-slate-700 border-slate-200"
+                  }`}
               >
                 {stage || "Not Contacted"}
               </span>
@@ -1832,11 +1839,10 @@ export function CompanySidePanel({
                             setAddContactMode("link");
                             setAddContactError(null);
                           }}
-                          className={`px-2 py-0.5 rounded font-medium transition-colors ${
-                            addContactMode === "link"
+                          className={`px-2 py-0.5 rounded font-medium transition-colors ${addContactMode === "link"
                               ? "bg-[#00AEEF] text-white shadow-2xs"
                               : "text-slate-600 hover:text-slate-900"
-                          }`}
+                            }`}
                         >
                           Link Existing
                         </button>
@@ -2024,344 +2030,344 @@ export function CompanySidePanel({
   return (
     <>
       <CrmSidePanel
-      open={open}
-      onClose={onClose}
-      title={displayName}
-      subtitleBadge={`${companyType || "Client"} • ${stage || "Not Contacted"}`}
-      activeTab={activeTab}
-      onTabChange={setActiveTab}
-      isCreateMode={isCreateMode}
-      phone={phone}
-      email={email}
-      createdAt={company?.created_at}
-      entityType="company"
-      entityId={company?.id}
-      entityName={displayName}
-      associatedContacts={associatedContacts}
-      associatedCompany={company}
-      stickyActionBar={
-        isInEditState ? (
-          <div className="flex items-center justify-between w-full">
-            <div className="text-xs text-slate-400">
-              {errors.form && <span className="text-red-500 font-medium">{errors.form}</span>}
+        open={open}
+        onClose={onClose}
+        title={displayName}
+        subtitleBadge={`${companyType || "Client"} • ${stage || "Not Contacted"}`}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        isCreateMode={isCreateMode}
+        phone={phone}
+        email={email}
+        createdAt={company?.created_at}
+        entityType="company"
+        entityId={company?.id}
+        entityName={displayName}
+        associatedContacts={associatedContacts}
+        associatedCompany={company}
+        stickyActionBar={
+          isInEditState ? (
+            <div className="flex items-center justify-between w-full">
+              <div className="text-xs text-slate-400">
+                {errors.form && <span className="text-red-500 font-medium">{errors.form}</span>}
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  disabled={isSubmitting}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 transition-colors uppercase tracking-wider cursor-pointer"
+                >
+                  CANCEL
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={isSubmitting}
+                  className="px-6 py-2 rounded bg-[#80c200] hover:bg-[#72ad00] text-white text-xs font-bold uppercase tracking-wider shadow-md transition-colors flex items-center gap-2 cursor-pointer"
+                >
+                  {isSubmitting ? "SAVING..." : "SAVE"}
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handleCancel}
-                disabled={isSubmitting}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 transition-colors uppercase tracking-wider cursor-pointer"
-              >
-                CANCEL
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={isSubmitting}
-                className="px-6 py-2 rounded bg-[#80c200] hover:bg-[#72ad00] text-white text-xs font-bold uppercase tracking-wider shadow-md transition-colors flex items-center gap-2 cursor-pointer"
-              >
-                {isSubmitting ? "SAVING..." : "SAVE"}
-              </button>
-            </div>
-          </div>
-        ) : undefined
-      }
-      rightColumnContent={
-        <div className="flex flex-col h-full">
-          {/* Activities Header */}
-          <div className="border-b border-slate-200 px-4 py-3 bg-slate-50/70 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-[#00AEEF]" />
-              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Activities
+          ) : undefined
+        }
+        rightColumnContent={
+          <div className="flex flex-col h-full">
+            {/* Activities Header */}
+            <div className="border-b border-slate-200 px-4 py-3 bg-slate-50/70 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-[#00AEEF]" />
+                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  Activities
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-400 font-medium">
+                Timeline & Tasks
               </span>
             </div>
-            <span className="text-[11px] text-slate-400 font-medium">
-              Timeline & Tasks
-            </span>
-          </div>
 
-          {/* Chronological Activity Stream */}
-          <div className="flex-1 p-4 overflow-y-auto">
-            {company?.id ? (
-              <RecordActivityTasks companyId={company.id} defaultTab="activities" />
+            {/* Chronological Activity Stream */}
+            <div className="flex-1 p-4 overflow-y-auto">
+              {company?.id ? (
+                <RecordActivityTasks companyId={company.id} defaultTab="activities" />
+              ) : (
+                <RecordActivityTasks
+                  companyId={null}
+                  defaultTab="activities"
+                  isCreateMode={true}
+                  stagedActivities={stagedActivities}
+                  stagedTasks={stagedTasks}
+                  onStageActivity={(act) => setStagedActivities((prev) => [act, ...prev])}
+                  onStageTask={(tsk) => setStagedTasks((prev) => [tsk, ...prev])}
+                  onRemoveStagedActivity={(id) => setStagedActivities((prev) => prev.filter((a) => a.id !== id))}
+                  onRemoveStagedTask={(id) => setStagedTasks((prev) => prev.filter((t) => t.id !== id))}
+                />
+              )}
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-5">
+          {/* Render Each Form Section Dynamically */}
+          {sections.map((sec, secIdx) => {
+            const isEditingThisSection = editingSection === sec.id || editingSection === "all";
+            const visibleFieldKeys = sec.fieldKeys.filter((key) => {
+              const cfg = formConfig.find((f) => f.key === key);
+              return cfg ? cfg.enabled !== false : true;
+            });
+
+            // Calculate available fields that can be added into this section
+            const currentSecKeys = new Set(sec.fieldKeys);
+            const allKnownFieldMap = new Map<string, FormFieldConfig>();
+            DEFAULT_COMPANY_FIELDS.forEach((f) => allKnownFieldMap.set(f.key, f));
+            formConfig.forEach((f) => allKnownFieldMap.set(f.key, f));
+            const availableFieldsForSec = Array.from(allKnownFieldMap.values()).filter(
+              (f) => !currentSecKeys.has(f.key)
+            );
+
+            return (
+              <div
+                key={sec.id}
+                className="rounded-lg border border-slate-200 bg-white p-5 shadow-2xs transition-all overflow-visible"
+              >
+                {/* Section Header */}
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                  {editingTitleSecId === sec.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={tempSectionTitle}
+                        onChange={(e) => setTempSectionTitle(e.target.value)}
+                        className="h-6 px-1.5 py-0.5 text-xs font-bold uppercase rounded border border-[#1c9be8] outline-none text-slate-700 bg-white"
+                        autoFocus
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            handleRenameSection(sec.id, tempSectionTitle);
+                            setEditingTitleSecId(null);
+                          }
+                          if (e.key === "Escape") setEditingTitleSecId(null);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleRenameSection(sec.id, tempSectionTitle);
+                          setEditingTitleSecId(null);
+                        }}
+                        className="text-xs text-[#1c9be8] hover:text-[#1688cf] font-bold px-1 cursor-pointer"
+                      >
+                        ✓
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 group/title">
+                      <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        {sec.title}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTitleSecId(sec.id);
+                          setTempSectionTitle(sec.title);
+                        }}
+                        className="text-slate-300 hover:text-slate-600 transition-colors cursor-pointer"
+                        title="Edit section name"
+                      >
+                        <Edit2 className="h-3 w-3" />
+                      </button>
+                      {sec.isCustom && (
+                        <span className="px-1.5 py-0.2 rounded text-[10px] bg-blue-50 text-[#1c9be8] font-semibold">
+                          Custom
+                        </span>
+                      )}
+
+                      {sections.length > 1 && (
+                        <div className="flex items-center gap-0.5 ml-1">
+                          <button
+                            type="button"
+                            onClick={() => handleMoveSection(secIdx, "up")}
+                            disabled={secIdx === 0}
+                            className="p-1 rounded text-slate-300 hover:text-slate-600 disabled:opacity-20 hover:bg-slate-100 transition-colors cursor-pointer"
+                            title="Move section up"
+                          >
+                            <ChevronUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveSection(secIdx, "down")}
+                            disabled={secIdx === sections.length - 1}
+                            className="p-1 rounded text-slate-300 hover:text-slate-600 disabled:opacity-20 hover:bg-slate-100 transition-colors cursor-pointer"
+                            title="Move section down"
+                          >
+                            <ChevronDown className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-3">
+                    {!isCreateMode && !isEditingThisSection && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingSection(sec.id)}
+                        className="text-xs font-semibold text-[#1c9be8] hover:text-[#1587cd] flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit2 className="h-3 w-3" />
+                        <span>edit</span>
+                      </button>
+                    )}
+
+                    {!isCreateMode && isEditingThisSection && editingSection !== "all" && (
+                      <button
+                        type="button"
+                        onClick={handleCancel}
+                        className="text-xs font-normal text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+                      >
+                        cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* View Mode */}
+                {!isEditingThisSection ? (
+                  <div className="space-y-4 text-xs">
+                    {visibleFieldKeys.length === 0 ? (
+                      <div className="text-slate-400 italic text-xs py-2">
+                        No fields configured in this section. Click &apos;Select field&apos; or &apos;Create field&apos; below.
+                      </div>
+                    ) : (
+                      visibleFieldKeys.map((k) => {
+                        const cfg = formConfig.find((f) => f.key === k);
+                        return renderFieldView(k, cfg);
+                      })
+                    )}
+
+                    {/* Bitrix24 View Mode Section Footer: Select field ⌵ | Create field | Delete section */}
+                    <FormBuilderActions
+                      availableFields={availableFieldsForSec}
+                      onAddField={(key) => {
+                        setEditingSection(sec.id);
+                        handleAddFieldToSection(sec.id, key);
+                      }}
+                      onCreateCustomField={(newField) => {
+                        setEditingSection(sec.id);
+                        handleCreateCustomField(sec.id, newField);
+                      }}
+                      onDeleteSection={() => handleDeleteSection(sec.id)}
+                      isViewMode={true}
+                      onEnterEditMode={() => setEditingSection(sec.id)}
+                      entityName="Company"
+                    />
+                  </div>
+                ) : (
+                  /* Edit Mode: Configurable Fields with Gear + FormBuilderActions */
+                  <div className="space-y-4">
+                    {visibleFieldKeys.map((k) => {
+                      const cfg = formConfig.find((f) => f.key === k);
+                      return renderFieldInput(k, cfg);
+                    })}
+
+                    {/* Section Bottom Inline Form Builder Actions (Select field + Create field + Delete section) */}
+                    <FormBuilderActions
+                      availableFields={availableFieldsForSec}
+                      onAddField={(key) => handleAddFieldToSection(sec.id, key)}
+                      onCreateCustomField={(newField) =>
+                        handleCreateCustomField(sec.id, newField)
+                      }
+                      onDeleteSection={() => handleDeleteSection(sec.id)}
+                      isViewMode={false}
+                      entityName="Company"
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          {/* Bitrix24 Signature: "+ Add section" Control */}
+          <div className="pt-2">
+            {showAddSectionInput ? (
+              <div className="rounded-lg border-2 border-dashed border-[#1c9be8]/40 bg-blue-50/30 p-4 space-y-3 animate-in fade-in">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <FolderPlus className="h-4 w-4 text-[#1c9be8]" />
+                    <span>New Form Section</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSectionInput(false)}
+                    className="text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newSectionTitle}
+                    onChange={(e) => setNewSectionTitle(e.target.value)}
+                    placeholder="e.g. Banking Requisites, Additional Information..."
+                    className="h-8 flex-1 rounded border border-slate-300 px-3 text-xs text-slate-800 bg-white outline-none focus:border-[#1c9be8]"
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddSection();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddSection}
+                    className="px-4 py-1.5 rounded bg-[#1c9be8] hover:bg-[#1688cf] text-white text-xs font-semibold shadow-2xs"
+                  >
+                    Add Section
+                  </button>
+                </div>
+              </div>
             ) : (
-              <RecordActivityTasks
-                companyId={null}
-                defaultTab="activities"
-                isCreateMode={true}
-                stagedActivities={stagedActivities}
-                stagedTasks={stagedTasks}
-                onStageActivity={(act) => setStagedActivities((prev) => [act, ...prev])}
-                onStageTask={(tsk) => setStagedTasks((prev) => [tsk, ...prev])}
-                onRemoveStagedActivity={(id) => setStagedActivities((prev) => prev.filter((a) => a.id !== id))}
-                onRemoveStagedTask={(id) => setStagedTasks((prev) => prev.filter((t) => t.id !== id))}
-              />
+              <button
+                type="button"
+                onClick={() => setShowAddSectionInput(true)}
+                className="w-full py-2.5 rounded-lg border-2 border-dashed border-slate-300 hover:border-[#1c9be8] text-slate-500 hover:text-[#1c9be8] text-xs font-semibold flex items-center justify-center gap-2 transition-all bg-white hover:bg-blue-50/20 shadow-2xs cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Add section</span>
+              </button>
             )}
           </div>
         </div>
-      }
-    >
-      <div className="space-y-5">
-        {/* Render Each Form Section Dynamically */}
-        {sections.map((sec, secIdx) => {
-          const isEditingThisSection = editingSection === sec.id || editingSection === "all";
-          const visibleFieldKeys = sec.fieldKeys.filter((key) => {
-            const cfg = formConfig.find((f) => f.key === key);
-            return cfg ? cfg.enabled !== false : true;
-          });
+      </CrmSidePanel>
 
-          // Calculate available fields that can be added into this section
-          const currentSecKeys = new Set(sec.fieldKeys);
-          const allKnownFieldMap = new Map<string, FormFieldConfig>();
-          DEFAULT_COMPANY_FIELDS.forEach((f) => allKnownFieldMap.set(f.key, f));
-          formConfig.forEach((f) => allKnownFieldMap.set(f.key, f));
-          const availableFieldsForSec = Array.from(allKnownFieldMap.values()).filter(
-            (f) => !currentSecKeys.has(f.key)
-          );
-
-          return (
-            <div
-              key={sec.id}
-              className="rounded-lg border border-slate-200 bg-white p-5 shadow-2xs transition-all overflow-visible"
-            >
-              {/* Section Header */}
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-                {editingTitleSecId === sec.id ? (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={tempSectionTitle}
-                      onChange={(e) => setTempSectionTitle(e.target.value)}
-                      className="h-6 px-1.5 py-0.5 text-xs font-bold uppercase rounded border border-[#1c9be8] outline-none text-slate-700 bg-white"
-                      autoFocus
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          handleRenameSection(sec.id, tempSectionTitle);
-                          setEditingTitleSecId(null);
-                        }
-                        if (e.key === "Escape") setEditingTitleSecId(null);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleRenameSection(sec.id, tempSectionTitle);
-                        setEditingTitleSecId(null);
-                      }}
-                      className="text-xs text-[#1c9be8] hover:text-[#1688cf] font-bold px-1 cursor-pointer"
-                    >
-                      ✓
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2 group/title">
-                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      {sec.title}
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingTitleSecId(sec.id);
-                        setTempSectionTitle(sec.title);
-                      }}
-                      className="text-slate-300 hover:text-slate-600 transition-colors cursor-pointer"
-                      title="Edit section name"
-                    >
-                      <Edit2 className="h-3 w-3" />
-                    </button>
-                    {sec.isCustom && (
-                      <span className="px-1.5 py-0.2 rounded text-[10px] bg-blue-50 text-[#1c9be8] font-semibold">
-                        Custom
-                      </span>
-                    )}
-
-                    {sections.length > 1 && (
-                      <div className="flex items-center gap-0.5 ml-1">
-                        <button
-                          type="button"
-                          onClick={() => handleMoveSection(secIdx, "up")}
-                          disabled={secIdx === 0}
-                          className="p-1 rounded text-slate-300 hover:text-slate-600 disabled:opacity-20 hover:bg-slate-100 transition-colors cursor-pointer"
-                          title="Move section up"
-                        >
-                          <ChevronUp className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleMoveSection(secIdx, "down")}
-                          disabled={secIdx === sections.length - 1}
-                          className="p-1 rounded text-slate-300 hover:text-slate-600 disabled:opacity-20 hover:bg-slate-100 transition-colors cursor-pointer"
-                          title="Move section down"
-                        >
-                          <ChevronDown className="h-3 w-3" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-3">
-                  {!isCreateMode && !isEditingThisSection && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingSection(sec.id)}
-                      className="text-xs font-semibold text-[#1c9be8] hover:text-[#1587cd] flex items-center gap-1 cursor-pointer"
-                    >
-                      <Edit2 className="h-3 w-3" />
-                      <span>edit</span>
-                    </button>
-                  )}
-
-                  {!isCreateMode && isEditingThisSection && editingSection !== "all" && (
-                    <button
-                      type="button"
-                      onClick={handleCancel}
-                      className="text-xs font-normal text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-                    >
-                      cancel
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* View Mode */}
-              {!isEditingThisSection ? (
-                <div className="space-y-4 text-xs">
-                  {visibleFieldKeys.length === 0 ? (
-                    <div className="text-slate-400 italic text-xs py-2">
-                      No fields configured in this section. Click &apos;Select field&apos; or &apos;Create field&apos; below.
-                    </div>
-                  ) : (
-                    visibleFieldKeys.map((k) => {
-                      const cfg = formConfig.find((f) => f.key === k);
-                      return renderFieldView(k, cfg);
-                    })
-                  )}
-
-                  {/* Bitrix24 View Mode Section Footer: Select field ⌵ | Create field | Delete section */}
-                  <FormBuilderActions
-                    availableFields={availableFieldsForSec}
-                    onAddField={(key) => {
-                      setEditingSection(sec.id);
-                      handleAddFieldToSection(sec.id, key);
-                    }}
-                    onCreateCustomField={(newField) => {
-                      setEditingSection(sec.id);
-                      handleCreateCustomField(sec.id, newField);
-                    }}
-                    onDeleteSection={() => handleDeleteSection(sec.id)}
-                    isViewMode={true}
-                    onEnterEditMode={() => setEditingSection(sec.id)}
-                    entityName="Company"
-                  />
-                </div>
-              ) : (
-                /* Edit Mode: Configurable Fields with Gear + FormBuilderActions */
-                <div className="space-y-4">
-                  {visibleFieldKeys.map((k) => {
-                    const cfg = formConfig.find((f) => f.key === k);
-                    return renderFieldInput(k, cfg);
-                  })}
-
-                  {/* Section Bottom Inline Form Builder Actions (Select field + Create field + Delete section) */}
-                  <FormBuilderActions
-                    availableFields={availableFieldsForSec}
-                    onAddField={(key) => handleAddFieldToSection(sec.id, key)}
-                    onCreateCustomField={(newField) =>
-                      handleCreateCustomField(sec.id, newField)
-                    }
-                    onDeleteSection={() => handleDeleteSection(sec.id)}
-                    isViewMode={false}
-                    entityName="Company"
-                  />
-                </div>
-              )}
-            </div>
-          );
-        })}
-
-        {/* Bitrix24 Signature: "+ Add section" Control */}
-        <div className="pt-2">
-          {showAddSectionInput ? (
-            <div className="rounded-lg border-2 border-dashed border-[#1c9be8]/40 bg-blue-50/30 p-4 space-y-3 animate-in fade-in">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                  <FolderPlus className="h-4 w-4 text-[#1c9be8]" />
-                  <span>New Form Section</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowAddSectionInput(false)}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newSectionTitle}
-                  onChange={(e) => setNewSectionTitle(e.target.value)}
-                  placeholder="e.g. Banking Requisites, Additional Information..."
-                  className="h-8 flex-1 rounded border border-slate-300 px-3 text-xs text-slate-800 bg-white outline-none focus:border-[#1c9be8]"
-                  autoFocus
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddSection();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={handleAddSection}
-                  className="px-4 py-1.5 rounded bg-[#1c9be8] hover:bg-[#1688cf] text-white text-xs font-semibold shadow-2xs"
-                >
-                  Add Section
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowAddSectionInput(true)}
-              className="w-full py-2.5 rounded-lg border-2 border-dashed border-slate-300 hover:border-[#1c9be8] text-slate-500 hover:text-[#1c9be8] text-xs font-semibold flex items-center justify-center gap-2 transition-all bg-white hover:bg-blue-50/20 shadow-2xs cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Add section</span>
-            </button>
-          )}
-        </div>
-      </div>
-    </CrmSidePanel>
-
-    {/* Quick-Add Contact Modal */}
-    {isContactModalOpen && (
-      <ContactForm
-        open={isContactModalOpen}
-        onOpenChange={setIsContactModalOpen}
-        defaultCompanyId={company?.id}
-        onSuccess={async (newContact) => {
-          if (company?.id && newContact.company_id !== company.id) {
-            try {
-              await api.updateContact(newContact.id, { company_id: company.id });
-              newContact.company_id = company.id;
-            } catch (err) {
-              console.error("Failed to associate contact with company:", err);
+      {/* Quick-Add Contact Modal */}
+      {isContactModalOpen && (
+        <ContactForm
+          open={isContactModalOpen}
+          onOpenChange={setIsContactModalOpen}
+          defaultCompanyId={company?.id}
+          onSuccess={async (newContact) => {
+            if (company?.id && newContact.company_id !== company.id) {
+              try {
+                await api.updateContact(newContact.id, { company_id: company.id });
+                newContact.company_id = company.id;
+              } catch (err) {
+                console.error("Failed to associate contact with company:", err);
+              }
             }
-          }
-          setAllContacts((prev) => [newContact, ...prev.filter((c) => c.id !== newContact.id)]);
-          setAssociatedContacts((prev) => [newContact, ...prev.filter((c) => c.id !== newContact.id)]);
-          setSelectedContactIds((prev) => [...prev.filter((id) => id !== newContact.id), newContact.id]);
-          setIsContactModalOpen(false);
-          setIsAddingContactInView(false);
-          setAddContactSuccess(`Contact ${newContact.first_name} ${newContact.last_name || ""}`.trim() + " created and linked successfully.");
-        }}
-      />
-    )}
-  </>
+            setAllContacts((prev) => [newContact, ...prev.filter((c) => c.id !== newContact.id)]);
+            setAssociatedContacts((prev) => [newContact, ...prev.filter((c) => c.id !== newContact.id)]);
+            setSelectedContactIds((prev) => [...prev.filter((id) => id !== newContact.id), newContact.id]);
+            setIsContactModalOpen(false);
+            setIsAddingContactInView(false);
+            setAddContactSuccess(`Contact ${newContact.first_name} ${newContact.last_name || ""}`.trim() + " created and linked successfully.");
+          }}
+        />
+      )}
+    </>
   );
 }
 

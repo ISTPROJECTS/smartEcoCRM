@@ -59,6 +59,7 @@ export default function CompaniesPage() {
   // Modals & SidePanel Drawer States
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
   const [isCreateMode, setIsCreateMode] = useState(false);
+  const [isEditMode, setIsEditMode] = useState(false);
   const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [deletingCompany, setDeletingCompany] = useState<Company | null>(null);
@@ -131,6 +132,7 @@ export default function CompaniesPage() {
     if (selectedCompany && !isCreateMode) {
       setCompanies((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
       setSelectedCompany(saved);
+      setIsEditMode(false);
       triggerSuccess(`Company "${saved.name}" updated successfully.`);
     } else {
       setCompanies((prev) => [saved, ...prev]);
@@ -246,6 +248,7 @@ export default function CompaniesPage() {
         onCreateClick={() => {
           setSelectedCompany(null);
           setIsCreateMode(true);
+          setIsEditMode(false);
           setIsSidePanelOpen(true);
         }}
         onBulkAddClick={() => setIsBulkModalOpen(true)}
@@ -308,11 +311,13 @@ export default function CompaniesPage() {
             onView={(c) => {
               setSelectedCompany(c);
               setIsCreateMode(false);
+              setIsEditMode(false);
               setIsSidePanelOpen(true);
             }}
             onEdit={(c) => {
               setSelectedCompany(c);
               setIsCreateMode(false);
+              setIsEditMode(true);
               setIsSidePanelOpen(true);
             }}
             onDelete={(c) => setDeletingCompany(c)}
@@ -335,6 +340,7 @@ export default function CompaniesPage() {
           setIsSidePanelOpen(false);
           setSelectedCompany(null);
           setIsCreateMode(false);
+          setIsEditMode(false);
           if (typeof window !== "undefined" && window.location.search.includes("id=")) {
             const url = new URL(window.location.href);
             url.searchParams.delete("id");
@@ -342,6 +348,7 @@ export default function CompaniesPage() {
           }
         }}
         isCreateMode={isCreateMode}
+        initialEditMode={isEditMode}
         currentUser={user}
         onSaved={handleCompanySaved}
       />
