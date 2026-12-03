@@ -907,11 +907,16 @@ export function CompanySidePanel({
                 className="w-full h-8 rounded border border-slate-300 bg-white px-2.5 text-xs text-slate-800 outline-none focus:border-[#1c9be8] appearance-none"
               >
                 <option value="">Select option...</option>
-                {getFieldOptions(key, fieldCfg?.options || []).map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
+                {(() => {
+                  const baseOpts = getFieldOptions(key, fieldCfg?.options || []);
+                  const curVal = customFields[key] ? String(customFields[key]) : "";
+                  const opts = curVal && !baseOpts.includes(curVal) ? [...baseOpts, curVal] : baseOpts;
+                  return opts.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ));
+                })()}
               </select>
               <ChevronDown className="absolute right-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
             </div>

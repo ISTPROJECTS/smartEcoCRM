@@ -126,7 +126,7 @@ interface CompaniesTableProps {
   onView: (company: Company) => void;
   onEdit: (company: Company) => void;
   onDelete: (company: Company) => void;
-  onBulkDeleted?: (count: number) => void;
+  onBulkDeleted?: (count: number, message?: string, requestedCount?: number) => void;
   onCompanyUpdated?: (company: Company) => void;
 }
 
@@ -196,10 +196,17 @@ export function CompaniesTable({
 
   const handleConfirmBulkDelete = async () => {
     if (selectedIds.length === 0) return;
-    const count = selectedIds.length;
-    await api.bulkDeleteCompanies(selectedIds);
+    const requestedCount = selectedIds.length;
+    const res = await api.bulkDeleteCompanies(selectedIds);
+    if (res.deleted_count === 0) {
+      throw new Error(
+        res.message && res.message.toLowerCase().includes("skipped")
+          ? `Cannot delete the selected ${requestedCount === 1 ? "company" : "companies"} because ${requestedCount === 1 ? "it has" : "they have"} associated contacts or deals. Please reassign or delete the associated records first.`
+          : res.message || "No selected companies could be deleted."
+      );
+    }
     setSelectedIds([]);
-    if (onBulkDeleted) onBulkDeleted(count);
+    if (onBulkDeleted) onBulkDeleted(res.deleted_count, res.message, requestedCount);
   };
 
   return (

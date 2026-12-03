@@ -191,10 +191,12 @@ export function ContactsTable({
 
   const handleConfirmBulkDelete = async () => {
     if (selectedIds.length === 0) return;
-    const count = selectedIds.length;
-    await api.bulkDeleteContacts(selectedIds);
+    const res = await api.bulkDeleteContacts(selectedIds);
+    if (res.deleted_count === 0) {
+      throw new Error(res.message || "No selected contacts could be deleted.");
+    }
     setSelectedIds([]);
-    if (onBulkDeleted) onBulkDeleted(count);
+    if (onBulkDeleted) onBulkDeleted(res.deleted_count);
   };
 
   return (

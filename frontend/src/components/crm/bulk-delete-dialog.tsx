@@ -23,6 +23,12 @@ export function BulkDeleteDialog({
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  React.useEffect(() => {
+    if (open) {
+      setError(null);
+    }
+  }, [open]);
+
   async function handleDelete() {
     setIsDeleting(true);
     setError(null);
@@ -61,7 +67,16 @@ export function BulkDeleteDialog({
           </div>
         )}
 
-        <div className="flex items-center justify-end pt-2 border-t border-border">
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            disabled={isDeleting}
+          >
+            Cancel
+          </Button>
           <Button
             type="button"
             variant="destructive"

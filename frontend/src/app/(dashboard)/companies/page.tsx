@@ -64,12 +64,20 @@ export default function CompaniesPage() {
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [deletingCompany, setDeletingCompany] = useState<Company | null>(null);
 
-  // Success Notification Banner
+  // Success & Warning Notification Banners
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [warningMessage, setWarningMessage] = useState<string | null>(null);
 
   function triggerSuccess(msg: string) {
+    setWarningMessage(null);
     setSuccessMessage(msg);
     setTimeout(() => setSuccessMessage(null), 4000);
+  }
+
+  function triggerWarning(msg: string) {
+    setSuccessMessage(null);
+    setWarningMessage(msg);
+    setTimeout(() => setWarningMessage(null), 6000);
   }
 
   // Debounce search input
@@ -269,6 +277,19 @@ export default function CompaniesPage() {
         </div>
       )}
 
+      {/* Warning Notification Alert */}
+      {warningMessage && (
+        <div className="mx-6 mt-3 flex items-center justify-between rounded-md bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800 border border-amber-200 shadow-xs animate-in fade-in">
+          <span>{warningMessage}</span>
+          <button
+            onClick={() => setWarningMessage(null)}
+            className="text-amber-600 hover:text-amber-900 font-bold ml-2"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col overflow-y-auto min-h-0">
         {isLoading && companies.length === 0 ? (
@@ -321,9 +342,20 @@ export default function CompaniesPage() {
               setIsSidePanelOpen(true);
             }}
             onDelete={(c) => setDeletingCompany(c)}
-            onBulkDeleted={(count) => {
+            onBulkDeleted={(count, message, requestedCount) => {
               fetchCompanies(false);
-              triggerSuccess(`Successfully deleted ${count} companies.`);
+              const hasSkipped =
+                (requestedCount !== undefined && count < requestedCount) ||
+                Boolean(message?.toLowerCase().includes("skipped"));
+              if (hasSkipped) {
+                triggerWarning(
+                  message
+                    ? message.replace(/^Successfully deleted\s+/i, "Deleted ")
+                    : `Deleted ${count} ${count === 1 ? "company" : "companies"}. Some records were skipped due to associated contacts or deals.`
+                );
+              } else {
+                triggerSuccess(`Successfully deleted ${count} ${count === 1 ? "company" : "companies"}.`);
+              }
             }}
             onCompanyUpdated={(updated) => {
               setCompanies((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));

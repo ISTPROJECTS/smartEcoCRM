@@ -70,11 +70,13 @@ export function DealsTable({
   // Confirm bulk deletion
   async function handleConfirmBulkDelete() {
     if (selectedDealIds.length === 0) return;
-    const countToDelete = selectedDealIds.length;
-    await api.bulkDeleteDeals(selectedDealIds);
+    const res = await api.bulkDeleteDeals(selectedDealIds);
+    if (res.deleted_count === 0) {
+      throw new Error(res.message || "No selected deals could be deleted.");
+    }
     setSelectedDealIds([]);
     if (onBulkDeleted) {
-      onBulkDeleted(countToDelete);
+      onBulkDeleted(res.deleted_count);
     }
   }
 

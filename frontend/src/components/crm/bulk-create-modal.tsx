@@ -5,7 +5,12 @@ import * as XLSX from "xlsx";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PipelineStage } from "@/types/crm";
+import { FormFieldConfig, PipelineStage } from "@/types/crm";
+import {
+  DEFAULT_COMPANY_FIELDS,
+  DEFAULT_CONTACT_FIELDS,
+  DEFAULT_DEAL_FIELDS,
+} from "@/lib/form-defaults";
 import { api } from "@/lib/api-client";
 import { extractDomain } from "@/lib/utils";
 import {
@@ -46,14 +51,144 @@ function normalizeHeaderKey(key: string): string {
   return key.replace(/^\uFEFF/, "").toLowerCase().trim().replace(/\s+/g, "_");
 }
 
-function buildCustomFields(entries: Array<[string, any]>): Record<string, any> | undefined {
+function isNonEmptyCell(val: any): boolean {
+  return val !== undefined && val !== null && String(val).trim() !== "";
+}
+
+function parseCheckboxValue(raw: any): boolean {
+  if (typeof raw === "boolean") return raw;
+  const lower = String(raw).trim().toLowerCase();
+  if (["true", "1", "yes", "y", "active"].includes(lower)) return true;
+  if (["false", "0", "no", "n", "inactive"].includes(lower)) return false;
+  return Boolean(lower);
+}
+
+function formatDateCell(val: any): any {
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return val.toISOString().slice(0, 10);
+  }
+  return val;
+}
+
+function buildCustomFields(
+  entries: Array<[string, any]>,
+  extra?: Record<string, any>
+): Record<string, any> | undefined {
   const result: Record<string, any> = {};
   for (const [key, val] of entries) {
-    if (val !== undefined && val !== null && String(val).trim() !== "") {
-      result[key] = String(val).trim();
+    if (isNonEmptyCell(val)) {
+      result[key] = typeof val === "boolean" ? val : String(val).trim();
     }
   }
+  if (extra) {
+    Object.assign(result, extra);
+  }
   return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function firstNonEmpty(...values: any[]): any {
+  return values.find(isNonEmptyCell);
+}
+
+function resolveFieldByConfig(
+  row: Record<string, any>,
+  defsByKey: Map<string, FormFieldConfig>,
+  key: string,
+  ...fallbacks: any[]
+): any {
+  const def = defsByKey.get(key);
+  const labelKey = def?.label ? normalizeHeaderKey(def.label) : "";
+  return firstNonEmpty(
+    labelKey ? row[labelKey] : undefined,
+    row[key],
+    ...fallbacks
+  );
+}
+
+function resolveCheckboxByConfig(
+  row: Record<string, any>,
+  defsByKey: Map<string, FormFieldConfig>,
+  key: string,
+  ...fallbacks: any[]
+): boolean | undefined {
+  const raw = resolveFieldByConfig(row, defsByKey, key, ...fallbacks);
+  return isNonEmptyCell(raw) ? parseCheckboxValue(raw) : undefined;
+}
+
+async function loadFormFieldsForEntity(
+  entity: "deal" | "contact" | "company"
+): Promise<{
+  allDefsByKey: Map<string, FormFieldConfig>;
+  customDefs: FormFieldConfig[];
+}> {
+  const allDefsByKey = new Map<string, FormFieldConfig>();
+  const defaultFields =
+    entity === "deal"
+      ? DEFAULT_DEAL_FIELDS
+      : entity === "contact"
+        ? DEFAULT_CONTACT_FIELDS
+        : DEFAULT_COMPANY_FIELDS;
+
+  const mergeFields = (fields?: FormFieldConfig[]) => {
+    if (!Array.isArray(fields)) return;
+    for (const f of fields) {
+      if (f && f.type !== "section" && f.key) {
+        allDefsByKey.set(f.key, f);
+      }
+    }
+  };
+
+  mergeFields(defaultFields);
+
+  if (typeof window !== "undefined") {
+    try {
+      const saved = window.localStorage.getItem(`crm_form_config_${entity}`);
+      if (saved) {
+        mergeFields(JSON.parse(saved));
+      }
+    } catch {
+      // Ignore malformed localStorage cache
+    }
+  }
+
+  try {
+    const cfg = await api.getFormConfig(entity);
+    mergeFields(cfg?.fields_config);
+  } catch {
+    // Keep defaults + local form config cache if API fetch fails
+  }
+
+  const customDefs = Array.from(allDefsByKey.values()).filter(
+    (f) => f.is_custom && f.enabled !== false
+  );
+  return { allDefsByKey, customDefs };
+}
+
+function extractCustomFieldValues(
+  row: Record<string, any>,
+  customDefs: FormFieldConfig[]
+): Record<string, any> {
+  const result: Record<string, any> = {};
+  for (const field of customDefs) {
+    const normalizedLabel = normalizeHeaderKey(field.label || "");
+    const raw = firstNonEmpty(
+      normalizedLabel ? row[normalizedLabel] : undefined,
+      row[field.key.toLowerCase()],
+      row[field.key]
+    );
+    if (raw === undefined) continue;
+
+    if (field.type === "checkbox") {
+      result[field.key] = parseCheckboxValue(raw);
+    } else if (field.type === "date" && raw instanceof Date && !isNaN(raw.getTime())) {
+      result[field.key] = raw.toISOString().slice(0, 10);
+    } else if (field.type === "datetime" && raw instanceof Date && !isNaN(raw.getTime())) {
+      result[field.key] = raw.toISOString().slice(0, 16);
+    } else {
+      result[field.key] = String(raw).trim();
+    }
+  }
+  return result;
 }
 
 export function BulkCreateModal({
@@ -513,45 +648,62 @@ export function BulkCreateModal({
       }
 
       if (entityType === "deal") {
+        const { allDefsByKey: dealDefs, customDefs: dealCustomDefs } =
+          await loadFormFieldsForEntity("deal");
         const defaultStageId = stages[0]?.id;
         const payload = fileParsedRows.map((row, idx) => {
-          const title = String(row.title || row.deal_title || row.name || "").trim();
+          const title = String(
+            resolveFieldByConfig(row, dealDefs, "title", row.deal_title, row.name) || ""
+          ).trim();
           if (!title) {
             throw new Error(`Deal title is required in row ${idx + 1}.`);
           }
           let closeDateISO: string | undefined = undefined;
-          if (row.expected_close_date) {
-            if (row.expected_close_date instanceof Date) {
-              if (!isNaN(row.expected_close_date.getTime())) {
-                closeDateISO = row.expected_close_date.toISOString();
+          const rawCloseDate = resolveFieldByConfig(row, dealDefs, "expected_close_date");
+          if (rawCloseDate) {
+            if (rawCloseDate instanceof Date) {
+              if (!isNaN(rawCloseDate.getTime())) {
+                closeDateISO = rawCloseDate.toISOString();
               }
             } else {
-              const parsedDate = new Date(row.expected_close_date);
+              const parsedDate = new Date(rawCloseDate);
               if (!isNaN(parsedDate.getTime())) {
                 closeDateISO = parsedDate.toISOString();
               }
             }
           }
 
-          const rawAmount = row.amount !== undefined && row.amount !== "" ? row.amount : row.value;
+          const rawAmount = resolveFieldByConfig(row, dealDefs, "amount", row.value);
           const numAmount =
             typeof rawAmount === "number"
               ? rawAmount
               : parseFloat(String(rawAmount || "0")) || 0.0;
+          const rawCurrency = resolveFieldByConfig(row, dealDefs, "currency");
+          const rawDescription = resolveFieldByConfig(row, dealDefs, "description");
+          const extraCustom = extractCustomFieldValues(row, dealCustomDefs);
+          const customFields = Object.keys(extraCustom).length > 0 ? extraCustom : undefined;
 
           return {
             title,
             amount: numAmount,
-            currency: String(row.currency || "INR").toUpperCase().trim(),
+            currency: String(rawCurrency || "INR").toUpperCase().trim(),
             stage_id: defaultStageId || undefined,
             expected_close_date: closeDateISO,
-            description: row.description ? String(row.description).trim() : undefined,
+            description: isNonEmptyCell(rawDescription) ? String(rawDescription).trim() : undefined,
+            custom_fields: customFields,
           };
         });
         const res = await api.bulkCreateDeals(payload);
         onSuccess(res.created_count);
         onOpenChange(false);
       } else if (entityType === "contact") {
+        const [
+          { allDefsByKey: contactDefs, customDefs: contactCustomDefs },
+          { allDefsByKey: companyDefs, customDefs: companyCustomDefs },
+        ] = await Promise.all([
+          loadFormFieldsForEntity("contact"),
+          loadFormFieldsForEntity("company"),
+        ]);
         const companyByName = new Map<string, string>();
         const companyByDomain = new Map<string, string>();
         const hasCompanyColumn = fileParsedRows.some(
@@ -585,16 +737,40 @@ export function BulkCreateModal({
             throw new Error(`First name is required for contact in row ${idx + 1}.`);
           }
 
-          const rawEmail = row.email ?? row["e-mail"] ?? row.e_mail;
-          const rawPhone = row.phone ?? row.phone_number ?? row.mobile;
-          const rawJobTitle = row.job_title || row.jobtitle || row.position || row.title;
-          const rawContactStage = row.lifecycle_stage || row.stage;
-          const rawCompanyStage = row.stage || row.lifecycle_stage;
-          const rawCompany = String(row.company || row.company_name || "").trim();
-          const rawWebsite = String(row.website || "").trim();
-          const rawAddress = String(row.contact_address || row.address || "").trim();
+          const rawEmail = resolveFieldByConfig(row, contactDefs, "email", row["e-mail"], row.e_mail);
+          const rawPhone = resolveFieldByConfig(row, contactDefs, "phone", row.phone_number, row.mobile);
+          const rawJobTitle = resolveFieldByConfig(
+            row,
+            contactDefs,
+            "job_title",
+            row.jobtitle,
+            row.position,
+            row.title
+          );
+          const rawContactStage = firstNonEmpty(
+            row.lifecycle_stage,
+            resolveFieldByConfig(row, contactDefs, "stage")
+          );
+          const rawCompanyStage = firstNonEmpty(
+            row.stage,
+            row.lifecycle_stage,
+            resolveFieldByConfig(row, companyDefs, "stage")
+          );
+          const rawCompany = String(
+            resolveFieldByConfig(row, contactDefs, "company_id", row.company, row.company_name) || ""
+          ).trim();
+          const rawWebsite = String(resolveFieldByConfig(row, contactDefs, "website") || "").trim();
+          const rawAddress = String(
+            firstNonEmpty(row.contact_address, resolveFieldByConfig(row, contactDefs, "address")) || ""
+          ).trim();
           const rawCompanyAddress = String(
-            row.office_address || row.company_address || row.address || row.contact_address || ""
+            firstNonEmpty(
+              row.office_address,
+              row.company_address,
+              resolveFieldByConfig(row, companyDefs, "address"),
+              row.address,
+              row.contact_address
+            ) || ""
           ).trim();
 
           let resolvedCompanyId: string | undefined = undefined;
@@ -607,18 +783,37 @@ export function BulkCreateModal({
 
             if (!resolvedCompanyId && domKey && (domKey.includes(".") || domKey === "localhost")) {
               try {
-                const companyCustomFields = buildCustomFields([
-                  ["company_type", row.company_type],
-                  ["linkedin", row.company_linkedin_link],
-                  ["source_of_data", row.source_of_data || row.source],
-                  ["responsible", row.responsible || row.responsible_person],
-                ]);
+                const companyCustomFields = buildCustomFields(
+                  [
+                    ["company_type", resolveFieldByConfig(row, companyDefs, "company_type")],
+                    ["linkedin", row.company_linkedin_link],
+                    [
+                      "source_of_data",
+                      resolveFieldByConfig(row, companyDefs, "source_of_data", row.source),
+                    ],
+                    [
+                      "responsible",
+                      resolveFieldByConfig(row, companyDefs, "responsible", row.responsible_person),
+                    ],
+                    ["tags", resolveFieldByConfig(row, companyDefs, "tags")],
+                    ["annual_revenue", resolveFieldByConfig(row, companyDefs, "annual_revenue")],
+                    ["currency", resolveFieldByConfig(row, companyDefs, "currency")],
+                    ["employees_count", resolveFieldByConfig(row, companyDefs, "employees_count")],
+                  ],
+                  extractCustomFieldValues(row, companyCustomDefs)
+                );
+                const rawCompanyEmail = firstNonEmpty(row.company_email);
+                const rawCompanyPhone = firstNonEmpty(row.main_phone);
                 const createdCompany = await api.createCompany({
                   name: rawCompany,
                   website: rawWebsite,
-                  industry: row.industry ? String(row.industry).trim() : undefined,
+                  industry: isNonEmptyCell(resolveFieldByConfig(row, companyDefs, "industry"))
+                    ? String(resolveFieldByConfig(row, companyDefs, "industry")).trim()
+                    : undefined,
+                  email: isNonEmptyCell(rawCompanyEmail) ? String(rawCompanyEmail).trim() : undefined,
+                  phone: isNonEmptyCell(rawCompanyPhone) ? String(rawCompanyPhone).trim() : undefined,
                   address: rawCompanyAddress || undefined,
-                  stage: rawCompanyStage ? String(rawCompanyStage).trim() : undefined,
+                  stage: isNonEmptyCell(rawCompanyStage) ? String(rawCompanyStage).trim() : undefined,
                   custom_fields: companyCustomFields,
                 });
                 resolvedCompanyId = createdCompany.id;
@@ -630,28 +825,47 @@ export function BulkCreateModal({
             }
           }
 
-          const customFields = buildCustomFields([
-            ["website", rawWebsite],
-            ["address", rawAddress],
-            ["contact_type", row.contact_type],
-            ["source", row.source],
-            ["source_info", row.source_info || row.source_information],
-            ["linkedin", row.linkedin_link || row.linkedin],
-            ["responsible", row.responsible || row.responsible_person],
-            ["salutation", row.salutation],
-            ["second_name", row.second_name],
-            ["messenger", row.messenger],
-            ["details", row.details],
-            ["comment", row.comment],
-          ]);
+          const customFields = buildCustomFields(
+            [
+              ["website", rawWebsite],
+              ["address", rawAddress],
+              ["contact_type", resolveFieldByConfig(row, contactDefs, "contact_type")],
+              ["source", resolveFieldByConfig(row, contactDefs, "source")],
+              [
+                "source_info",
+                resolveFieldByConfig(row, contactDefs, "source_info", row.source_information),
+              ],
+              ["linkedin", firstNonEmpty(row.linkedin_link, resolveFieldByConfig(row, contactDefs, "linkedin"))],
+              [
+                "responsible",
+                resolveFieldByConfig(row, contactDefs, "responsible", row.responsible_person),
+              ],
+              ["salutation", resolveFieldByConfig(row, contactDefs, "salutation")],
+              ["second_name", resolveFieldByConfig(row, contactDefs, "second_name")],
+              ["photo", resolveFieldByConfig(row, contactDefs, "photo")],
+              ["date_of_birth", formatDateCell(resolveFieldByConfig(row, contactDefs, "date_of_birth"))],
+              ["messenger", resolveFieldByConfig(row, contactDefs, "messenger")],
+              ["details", resolveFieldByConfig(row, contactDefs, "details")],
+              ["comment", resolveFieldByConfig(row, contactDefs, "comment")],
+              [
+                "available_to_everyone",
+                resolveCheckboxByConfig(row, contactDefs, "available_to_everyone"),
+              ],
+              [
+                "included_in_export",
+                resolveCheckboxByConfig(row, contactDefs, "included_in_export"),
+              ],
+            ],
+            extractCustomFieldValues(row, contactCustomDefs)
+          );
 
           payload.push({
             first_name: firstName,
             last_name: lastName,
-            email: rawEmail ? String(rawEmail).trim() : undefined,
-            phone: rawPhone !== undefined && rawPhone !== "" ? String(rawPhone).trim() : undefined,
-            job_title: rawJobTitle ? String(rawJobTitle).trim() : undefined,
-            stage: rawContactStage ? String(rawContactStage).trim() : undefined,
+            email: isNonEmptyCell(rawEmail) ? String(rawEmail).trim() : undefined,
+            phone: isNonEmptyCell(rawPhone) ? String(rawPhone).trim() : undefined,
+            job_title: isNonEmptyCell(rawJobTitle) ? String(rawJobTitle).trim() : undefined,
+            stage: isNonEmptyCell(rawContactStage) ? String(rawContactStage).trim() : undefined,
             company_id: resolvedCompanyId,
             custom_fields: customFields,
           });
@@ -660,12 +874,17 @@ export function BulkCreateModal({
         onSuccess(res.created_count);
         onOpenChange(false);
       } else {
+        const { allDefsByKey: companyDefs, customDefs: companyCustomDefs } =
+          await loadFormFieldsForEntity("company");
         const payload = fileParsedRows.map((row, idx) => {
-          const name = String(row.name || row.company_name || row.company || "").trim();
+          const name = String(
+            resolveFieldByConfig(row, companyDefs, "name", row.company_name, row.company) || ""
+          ).trim();
           if (!name) {
             throw new Error(`Company name is required in row ${idx + 1}.`);
           }
-          const website = row.website !== undefined && row.website !== null ? String(row.website).trim() : "";
+          const rawWebsiteVal = resolveFieldByConfig(row, companyDefs, "website");
+          const website = isNonEmptyCell(rawWebsiteVal) ? String(rawWebsiteVal).trim() : "";
           if (!website) {
             throw new Error(`Website URL is required for company "${name}" (row ${idx + 1}).`);
           }
@@ -674,33 +893,76 @@ export function BulkCreateModal({
             throw new Error(`Please provide a valid website URL or domain for company "${name}" (row ${idx + 1}).`);
           }
 
-          const rawEmail = row.email ?? row["e-mail"] ?? row.e_mail ?? row.company_email;
-          const rawPhone = row.phone ?? row.phone_number ?? row.main_phone;
-          const rawAddress = row.address || row.office_address || row.company_address;
-          const rawStage = row.stage || row.lifecycle_stage;
+          const rawEmail = resolveFieldByConfig(
+            row,
+            companyDefs,
+            "email",
+            row["e-mail"],
+            row.e_mail,
+            row.company_email
+          );
+          const rawPhone = resolveFieldByConfig(
+            row,
+            companyDefs,
+            "phone",
+            row.phone_number,
+            row.main_phone
+          );
+          const rawAddress = resolveFieldByConfig(
+            row,
+            companyDefs,
+            "address",
+            row.office_address,
+            row.company_address
+          );
+          const rawStage = resolveFieldByConfig(row, companyDefs, "stage", row.lifecycle_stage);
+          const rawIndustry = resolveFieldByConfig(row, companyDefs, "industry");
 
-          const customFields = buildCustomFields([
-            ["company_type", row.company_type || row.contact_type],
-            ["linkedin", row.linkedin || row.linkedin_link || row.company_linkedin_link],
-            ["source_of_data", row.source_of_data || row.source],
-            ["responsible", row.responsible || row.responsible_person],
-            ["annual_revenue", row.annual_revenue],
-            ["currency", row.currency],
-            ["employees_count", row.employees_count],
-            ["messenger", row.messenger],
-            ["tags", row.tags],
-            ["details", row.details],
-            ["comment", row.comment],
-          ]);
+          const customFields = buildCustomFields(
+            [
+              ["company_type", resolveFieldByConfig(row, companyDefs, "company_type", row.contact_type)],
+              [
+                "linkedin",
+                resolveFieldByConfig(
+                  row,
+                  companyDefs,
+                  "linkedin",
+                  row.linkedin_link,
+                  row.company_linkedin_link
+                ),
+              ],
+              ["source_of_data", resolveFieldByConfig(row, companyDefs, "source_of_data", row.source)],
+              [
+                "responsible",
+                resolveFieldByConfig(row, companyDefs, "responsible", row.responsible_person),
+              ],
+              ["annual_revenue", resolveFieldByConfig(row, companyDefs, "annual_revenue")],
+              ["currency", resolveFieldByConfig(row, companyDefs, "currency")],
+              ["employees_count", resolveFieldByConfig(row, companyDefs, "employees_count")],
+              ["messenger", resolveFieldByConfig(row, companyDefs, "messenger")],
+              ["tags", resolveFieldByConfig(row, companyDefs, "tags")],
+              ["details", resolveFieldByConfig(row, companyDefs, "details")],
+              ["comment", resolveFieldByConfig(row, companyDefs, "comment")],
+              [
+                "available_to_everyone",
+                resolveCheckboxByConfig(row, companyDefs, "available_to_everyone"),
+              ],
+              [
+                "included_in_export",
+                resolveCheckboxByConfig(row, companyDefs, "included_in_export"),
+              ],
+            ],
+            extractCustomFieldValues(row, companyCustomDefs)
+          );
 
           return {
             name,
-            industry: row.industry ? String(row.industry).trim() : undefined,
-            phone: rawPhone !== undefined && rawPhone !== "" ? String(rawPhone).trim() : undefined,
-            email: rawEmail ? String(rawEmail).trim() : undefined,
+            industry: isNonEmptyCell(rawIndustry) ? String(rawIndustry).trim() : undefined,
+            phone: isNonEmptyCell(rawPhone) ? String(rawPhone).trim() : undefined,
+            email: isNonEmptyCell(rawEmail) ? String(rawEmail).trim() : undefined,
             website,
-            address: rawAddress ? String(rawAddress).trim() : undefined,
-            stage: rawStage ? String(rawStage).trim() : undefined,
+            address: isNonEmptyCell(rawAddress) ? String(rawAddress).trim() : undefined,
+            stage: isNonEmptyCell(rawStage) ? String(rawStage).trim() : undefined,
             custom_fields: customFields,
           };
         });
