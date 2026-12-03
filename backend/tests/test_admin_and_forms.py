@@ -189,3 +189,74 @@ async def test_admin_change_role_agent_to_admin_and_back(
     assert "cannot demote their own account" in self_demote_res.json()["detail"].lower()
 
 
+@pytest.mark.asyncio
+async def test_admin_update_user_name_email_and_role(
+    client: AsyncClient, db_session, admin_token: str
+):
+    """Verify an admin can update a user's full_name, email, and role without changing password."""
+    admin_user = await db_session.get(User, TEST_ADMIN_ID)
+    admin_user.company_name = "EditCorp"
+    await db_session.commit()
+
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # 1. Create two company users
+    u1_res = await client.post(
+        "/api/v1/admin/users",
+        json={
+            "email": "first@editcorp.com",
+            "full_name": "First User",
+            "password": "Password123!",
+            "role": "agent",
+        },
+        headers=headers,
+    )
+    assert u1_res.status_code == 201
+    u1 = u1_res.json()
+
+    u2_res = await client.post(
+        "/api/v1/admin/users",
+        json={
+            "email": "second@editcorp.com",
+            "full_name": "Second User",
+            "password": "Password123!",
+            "role": "agent",
+        },
+        headers=headers,
+    )
+    assert u2_res.status_code == 201
+
+    # 2. Update first user's name, email, and role
+    patch_res = await client.patch(
+        f"/api/v1/admin/users/{u1['id']}",
+        json={
+            "full_name": "Updated First User",
+            "email": "UPDATED.FIRST@editcorp.com",
+            "role": "manager",
+        },
+        headers=headers,
+    )
+    assert patch_res.status_code == 200
+    updated = patch_res.json()
+    assert updated["full_name"] == "Updated First User"
+    assert updated["email"] == "updated.first@editcorp.com"
+    assert updated["role"] == "manager"
+
+    # 3. Duplicate email is rejected
+    dup_res = await client.patch(
+        f"/api/v1/admin/users/{u1['id']}",
+        json={"email": "second@editcorp.com"},
+        headers=headers,
+    )
+    assert dup_res.status_code == 400
+    assert "already exists" in dup_res.json()["detail"].lower()
+
+    # 4. Blank full_name is rejected
+    blank_res = await client.patch(
+        f"/api/v1/admin/users/{u1['id']}",
+        json={"full_name": "   "},
+        headers=headers,
+    )
+    assert blank_res.status_code == 400
+
+

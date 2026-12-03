@@ -492,7 +492,7 @@ export function ContactForm({
       } else {
         const payload: ContactCreateInput = {
           first_name: firstName.trim() || "Contact",
-          last_name: lastName.trim() || "User",
+          last_name: lastName.trim(),
           stage: stage.trim() || "Not Contacted",
           email: email.trim() || null,
           phone: fullPhone,

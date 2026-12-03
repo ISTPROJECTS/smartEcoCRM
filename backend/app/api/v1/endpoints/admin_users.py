@@ -109,6 +109,26 @@ async def update_company_user(
             detail="Administrators cannot demote their own account from admin.",
         )
 
+    if user_update.full_name is not None:
+        clean_name = user_update.full_name.strip()
+        if not clean_name:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Full name cannot be blank.",
+            )
+        user.full_name = clean_name
+    if user_update.email is not None:
+        clean_email = user_update.email.lower().strip()
+        if clean_email != user.email:
+            existing = await db.scalar(
+                select(User).where(User.email == clean_email, User.id != user.id)
+            )
+            if existing:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="A user with this email address already exists.",
+                )
+            user.email = clean_email
     if user_update.role is not None:
         if user_update.role in ["agent", "manager", "admin"]:
             user.role = user_update.role

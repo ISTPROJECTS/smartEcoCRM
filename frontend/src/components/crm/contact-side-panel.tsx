@@ -474,7 +474,7 @@ export function ContactSidePanel({
       if (isCreateMode) {
         const payload = {
           first_name: firstName.trim(),
-          last_name: lastName.trim() || undefined,
+          last_name: lastName.trim(),
           stage: stage.trim() || "Not Contacted",
           email: email.trim() || undefined,
           phone: phone.trim() || undefined,
@@ -527,7 +527,7 @@ export function ContactSidePanel({
       } else if (contact) {
         const payload = {
           first_name: firstName.trim(),
-          last_name: lastName.trim() || undefined,
+          last_name: lastName.trim(),
           stage: stage.trim() || "Not Contacted",
           email: email.trim() || undefined,
           phone: phone.trim() || undefined,

@@ -63,6 +63,8 @@ class UserCreateRequest(BaseModel):
 
 class AdminUserUpdateRequest(BaseModel):
     """Schema for admin updating an existing company user."""
+    full_name: Optional[str] = Field(default=None, min_length=1, max_length=255, description="Updated full name")
+    email: Optional[EmailStr] = Field(default=None, description="Updated email address")
     role: Optional[str] = Field(default=None, description="Updated role: agent, manager, admin")
     is_active: Optional[bool] = Field(default=None, description="Active status")
     password: Optional[str] = Field(default=None, min_length=8, max_length=128, description="New password if resetting")

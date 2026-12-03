@@ -588,10 +588,14 @@ export function BulkCreateModal({
           const rawEmail = row.email ?? row["e-mail"] ?? row.e_mail;
           const rawPhone = row.phone ?? row.phone_number ?? row.mobile;
           const rawJobTitle = row.job_title || row.jobtitle || row.position || row.title;
-          const rawStage = row.stage || row.lifecycle_stage;
+          const rawContactStage = row.lifecycle_stage || row.stage;
+          const rawCompanyStage = row.stage || row.lifecycle_stage;
           const rawCompany = String(row.company || row.company_name || "").trim();
           const rawWebsite = String(row.website || "").trim();
-          const rawAddress = String(row.address || row.contact_address || "").trim();
+          const rawAddress = String(row.contact_address || row.address || "").trim();
+          const rawCompanyAddress = String(
+            row.office_address || row.company_address || row.address || row.contact_address || ""
+          ).trim();
 
           let resolvedCompanyId: string | undefined = undefined;
           if (rawCompany) {
@@ -603,10 +607,19 @@ export function BulkCreateModal({
 
             if (!resolvedCompanyId && domKey && (domKey.includes(".") || domKey === "localhost")) {
               try {
+                const companyCustomFields = buildCustomFields([
+                  ["company_type", row.company_type],
+                  ["linkedin", row.company_linkedin_link],
+                  ["source_of_data", row.source_of_data || row.source],
+                  ["responsible", row.responsible || row.responsible_person],
+                ]);
                 const createdCompany = await api.createCompany({
                   name: rawCompany,
                   website: rawWebsite,
-                  address: rawAddress || undefined,
+                  industry: row.industry ? String(row.industry).trim() : undefined,
+                  address: rawCompanyAddress || undefined,
+                  stage: rawCompanyStage ? String(rawCompanyStage).trim() : undefined,
+                  custom_fields: companyCustomFields,
                 });
                 resolvedCompanyId = createdCompany.id;
                 companyByName.set(nameKey, createdCompany.id);
@@ -623,7 +636,7 @@ export function BulkCreateModal({
             ["contact_type", row.contact_type],
             ["source", row.source],
             ["source_info", row.source_info || row.source_information],
-            ["linkedin", row.linkedin || row.linkedin_link],
+            ["linkedin", row.linkedin_link || row.linkedin],
             ["responsible", row.responsible || row.responsible_person],
             ["salutation", row.salutation],
             ["second_name", row.second_name],
@@ -634,11 +647,11 @@ export function BulkCreateModal({
 
           payload.push({
             first_name: firstName,
-            last_name: lastName || "User",
+            last_name: lastName,
             email: rawEmail ? String(rawEmail).trim() : undefined,
             phone: rawPhone !== undefined && rawPhone !== "" ? String(rawPhone).trim() : undefined,
             job_title: rawJobTitle ? String(rawJobTitle).trim() : undefined,
-            stage: rawStage ? String(rawStage).trim() : undefined,
+            stage: rawContactStage ? String(rawContactStage).trim() : undefined,
             company_id: resolvedCompanyId,
             custom_fields: customFields,
           });

@@ -17,6 +17,7 @@ import {
   Trash2,
   AlertTriangle,
   ChevronDown,
+  Pencil,
 } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { User } from "@/types/crm";
@@ -29,6 +30,7 @@ export default function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -124,8 +126,58 @@ export default function AdminUsersPage() {
     }
   };
 
-  const handleCreateUser = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingUser(null);
+    setFormData({ full_name: "", email: "", password: "", role: "agent" });
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (targetUser: User) => {
+    setEditingUser(targetUser);
+    setFormData({
+      full_name: targetUser.full_name || "",
+      email: targetUser.email || "",
+      password: "",
+      role: targetUser.role || "agent",
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (editingUser) {
+      if (!formData.full_name.trim() || !formData.email.trim()) {
+        alert("Full name and email address are required.");
+        return;
+      }
+      try {
+        setSubmitting(true);
+        const payload: { full_name?: string; email?: string; role?: string } = {
+          full_name: formData.full_name.trim(),
+          email: formData.email.trim(),
+        };
+        if (editingUser.id !== currentUser?.id) {
+          payload.role = formData.role;
+        }
+        const updated = await api.updateCompanyUser(editingUser.id, payload);
+        setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+        if (editingUser.id === currentUser?.id) {
+          setCurrentUser(updated);
+        }
+        setIsModalOpen(false);
+        setEditingUser(null);
+        setFormData({ full_name: "", email: "", password: "", role: "agent" });
+        setSuccessMsg(`User "${updated.full_name}" details updated successfully!`);
+        setTimeout(() => setSuccessMsg(null), 4000);
+      } catch (err: any) {
+        alert(err?.message || "Failed to update team member");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (formData.password.length < 8) {
       alert("Password must be at least 8 characters");
       return;
@@ -238,7 +290,7 @@ export default function AdminUsersPage() {
         </div>
 
         <button
-          onClick={() => setIsModalOpen(true)}
+          onClick={openCreateModal}
           className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#00AEEF] hover:bg-[#0098d4] text-white font-medium text-sm transition-all shadow-xs"
         >
           <UserPlus className="h-4 w-4" />
@@ -381,42 +433,52 @@ export default function AdminUsersPage() {
                         )}
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        {u.id !== currentUser?.id && (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleRoleChange(u, u.role === "admin" ? "agent" : "admin")}
-                              className={cn(
-                                "text-xs px-2.5 py-1 rounded-md font-medium transition-colors border cursor-pointer flex items-center gap-1",
-                                u.role === "admin"
-                                  ? "border-purple-200 text-purple-700 hover:bg-purple-50"
-                                  : "border-sky-200 text-[#00AEEF] hover:bg-sky-50"
-                              )}
-                              title={`Switch role to ${u.role === "admin" ? "Agent" : "Admin"}`}
-                            >
-                              <ShieldCheck className="h-3 w-3" />
-                              <span>{u.role === "admin" ? "Make Agent" : "Make Admin"}</span>
-                            </button>
-                            <button
-                              onClick={() => handleToggleStatus(u)}
-                              className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors border cursor-pointer ${
-                                isActive
-                                  ? "border-amber-200 text-amber-700 hover:bg-amber-50"
-                                  : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-                              }`}
-                            >
-                              {isActive ? "Deactivate" : "Activate"}
-                            </button>
-                            <button
-                              onClick={() => setUserToDelete(u)}
-                              title="Remove user from company"
-                              className="text-xs px-2.5 py-1 rounded-md font-medium transition-colors border border-red-200 text-red-600 hover:bg-red-50 flex items-center gap-1 cursor-pointer"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                              <span>Remove</span>
-                            </button>
-                          </div>
-                        )}
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(u)}
+                            title="Edit user details"
+                            className="text-xs p-1.5 rounded-md font-medium transition-colors border border-slate-200 text-slate-600 hover:text-[#00AEEF] hover:border-sky-200 hover:bg-sky-50 cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          {u.id !== currentUser?.id && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleRoleChange(u, u.role === "admin" ? "agent" : "admin")}
+                                className={cn(
+                                  "text-xs px-2.5 py-1 rounded-md font-medium transition-colors border cursor-pointer flex items-center gap-1",
+                                  u.role === "admin"
+                                    ? "border-purple-200 text-purple-700 hover:bg-purple-50"
+                                    : "border-sky-200 text-[#00AEEF] hover:bg-sky-50"
+                                )}
+                                title={`Switch role to ${u.role === "admin" ? "Agent" : "Admin"}`}
+                              >
+                                <ShieldCheck className="h-3 w-3" />
+                                <span>{u.role === "admin" ? "Make Agent" : "Make Admin"}</span>
+                              </button>
+                              <button
+                                onClick={() => handleToggleStatus(u)}
+                                className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors border cursor-pointer ${
+                                  isActive
+                                    ? "border-amber-200 text-amber-700 hover:bg-amber-50"
+                                    : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                                }`}
+                              >
+                                {isActive ? "Deactivate" : "Activate"}
+                              </button>
+                              <button
+                                onClick={() => setUserToDelete(u)}
+                                title="Remove user from company"
+                                className="text-xs px-2.5 py-1 rounded-md font-medium transition-colors border border-red-200 text-red-600 hover:bg-red-50 flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                <span>Remove</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -427,24 +489,36 @@ export default function AdminUsersPage() {
         </div>
       </div>
 
-      {/* Add User Modal */}
+      {/* Add / Edit User Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
           <div className="bg-card w-full max-w-md rounded-xl border border-border shadow-xl p-6">
             <div className="flex items-center justify-between pb-4 border-b border-border">
               <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
-                <UserPlus className="h-5 w-5 text-[#00AEEF]" />
-                <span>Add Team Member</span>
+                {editingUser ? (
+                  <>
+                    <Pencil className="h-5 w-5 text-[#00AEEF]" />
+                    <span>Edit Team Member</span>
+                  </>
+                ) : (
+                  <>
+                    <UserPlus className="h-5 w-5 text-[#00AEEF]" />
+                    <span>Add Team Member</span>
+                  </>
+                )}
               </h3>
               <button
-                onClick={() => setIsModalOpen(false)}
+                onClick={() => {
+                  setIsModalOpen(false);
+                  setEditingUser(null);
+                }}
                 className="text-muted-foreground hover:text-foreground text-sm font-semibold"
               >
                 ✕
               </button>
             </div>
 
-            <form onSubmit={handleCreateUser} className="space-y-4 pt-4">
+            <form onSubmit={handleSaveUser} className="space-y-4 pt-4">
               <div>
                 <label className="block text-xs font-semibold text-foreground uppercase mb-1">
                   Full Name *
@@ -479,44 +553,73 @@ export default function AdminUsersPage() {
                 </label>
                 <select
                   value={formData.role}
+                  disabled={editingUser?.id === currentUser?.id}
                   onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-card text-foreground focus:outline-hidden focus:ring-2 focus:ring-[#00AEEF]"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-card text-foreground focus:outline-hidden focus:ring-2 focus:ring-[#00AEEF] disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <option value="agent">Agent (Standard CRM Operations)</option>
                   <option value="manager">Manager (Team Oversight)</option>
                   <option value="admin">Administrator (Full Control)</option>
                 </select>
+                {editingUser?.id === currentUser?.id && (
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    You cannot change your own administrator role.
+                  </p>
+                )}
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-foreground uppercase mb-1">
-                  Initial Password (Min 8 Characters) *
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    placeholder="Minimum 8 characters"
-                    value={formData.password}
-                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-card text-foreground focus:outline-hidden focus:ring-2 focus:ring-[#00AEEF]"
-                  />
+              {!editingUser && (
+                <div>
+                  <label className="block text-xs font-semibold text-foreground uppercase mb-1">
+                    Initial Password (Min 8 Characters) *
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      placeholder="Minimum 8 characters"
+                      value={formData.password}
+                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-card text-foreground focus:outline-hidden focus:ring-2 focus:ring-[#00AEEF]"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="p-3 bg-muted/40 rounded-lg text-xs text-muted-foreground">
-                <span className="font-semibold text-foreground">Company Association:</span> This user will automatically be assigned to <span className="font-medium text-sky-600">{companyName}</span> and work inside your company workspace.
+                <span className="font-semibold text-foreground">Company Association:</span>{" "}
+                {editingUser
+                  ? `This user belongs to `
+                  : `This user will automatically be assigned to `}
+                <span className="font-medium text-sky-600">{companyName}</span> and work inside your company workspace.
               </div>
 
-              <div className="flex items-center justify-end pt-4 border-t border-border">
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-border">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setIsModalOpen(false);
+                    setEditingUser(null);
+                  }}
+                  className="px-4 py-2 text-sm font-medium rounded-lg border border-border bg-card text-foreground hover:bg-muted/50 disabled:opacity-50 transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
                 <button
                   type="submit"
                   disabled={submitting}
                   className="px-4 py-2 text-sm font-medium rounded-lg bg-[#00AEEF] hover:bg-[#0098d4] text-white disabled:opacity-50 transition-all shadow-xs cursor-pointer min-w-[120px]"
                 >
-                  {submitting ? "Creating..." : "Create User"}
+                  {submitting
+                    ? editingUser
+                      ? "Saving..."
+                      : "Creating..."
+                    : editingUser
+                      ? "Save Changes"
+                      : "Create User"}
                 </button>
               </div>
             </form>

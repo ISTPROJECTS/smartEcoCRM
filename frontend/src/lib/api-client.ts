@@ -540,7 +540,7 @@ export const api = {
 
   async updateCompanyUser(
     userId: string,
-    data: { is_active?: boolean; role?: string; password?: string }
+    data: { full_name?: string; email?: string; is_active?: boolean; role?: string; password?: string }
   ): Promise<User> {
     return request<User>(`/api/v1/admin/users/${userId}`, {
       method: "PATCH",

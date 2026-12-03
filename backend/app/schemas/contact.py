@@ -2,14 +2,19 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
 from backend.app.schemas.company import CompanyMinimalResponse
 from backend.app.schemas.user import UserMinimalResponse
 
 
 class ContactBase(BaseModel):
     first_name: str = Field(..., min_length=1, max_length=100, description="Contact first name")
-    last_name: str = Field(..., min_length=1, max_length=100, description="Contact last name")
+    last_name: str = Field(default="", max_length=100, description="Contact last name")
+
+    @field_validator("last_name", mode="before")
+    @classmethod
+    def normalize_last_name(cls, v: Any) -> str:
+        return "" if v is None else str(v)
     email: Optional[EmailStr] = Field(default=None, description="Contact email address")
     phone: Optional[str] = Field(default=None, max_length=50, description="Phone number")
     job_title: Optional[str] = Field(default=None, max_length=100, description="Job title / role")
@@ -28,7 +33,7 @@ class ContactCreate(ContactBase):
 class ContactUpdate(BaseModel):
     """Schema for partially updating a contact (PATCH)."""
     first_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
-    last_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    last_name: Optional[str] = Field(default=None, max_length=100)
     email: Optional[EmailStr] = None
     phone: Optional[str] = Field(default=None, max_length=50)
     job_title: Optional[str] = Field(default=None, max_length=100)
