@@ -71,6 +71,25 @@ export default function ReportsPage() {
   const stageDropdownRef = useRef<HTMLDivElement>(null);
   const [activePreset, setActivePreset] = useState<string>("30d");
   const [mounted, setMounted] = useState(false);
+  const [dateError, setDateError] = useState<string | null>(null);
+
+  const validateDateRange = useCallback((s: string, e: string): string | null => {
+    if (!s || !e) {
+      return "Both Start Date and End Date are required.";
+    }
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(s) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(e) ||
+      isNaN(Date.parse(s)) ||
+      isNaN(Date.parse(e))
+    ) {
+      return "Please enter valid dates.";
+    }
+    if (s > e) {
+      return "Start Date cannot be later than End Date.";
+    }
+    return null;
+  }, []);
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -149,8 +168,11 @@ export default function ReportsPage() {
   const [error, setError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
 
-  // Tabs for detailed logs
-  const [detailTab, setDetailTab] = useState<"tasks" | "activities" | "deals">("tasks");
+  // Tabs and search for detailed logs
+  const [detailTab, setDetailTab] = useState<
+    "tasks" | "activities" | "deals" | "companies" | "contacts"
+  >("tasks");
+  const [detailSearch, setDetailSearch] = useState("");
 
   // Grouped Stage Options for Multi-Select
   const STAGE_GROUPS = useMemo(() => [
@@ -272,22 +294,20 @@ export default function ReportsPage() {
 
   useEffect(() => {
     if (activeCategories.all) return;
-    if (activeCategories.hasTasks && detailTab !== "tasks" && !activeCategories.hasActivities && !activeCategories.hasDeals) {
-      setDetailTab("tasks");
-    } else if (activeCategories.hasActivities && detailTab !== "activities" && !activeCategories.hasTasks && !activeCategories.hasDeals) {
-      setDetailTab("activities");
-    } else if (activeCategories.hasDeals && detailTab !== "deals" && !activeCategories.hasTasks && !activeCategories.hasActivities) {
-      setDetailTab("deals");
-    } else if (!activeCategories.hasTasks && detailTab === "tasks") {
-      if (activeCategories.hasActivities) setDetailTab("activities");
-      else if (activeCategories.hasDeals) setDetailTab("deals");
-    } else if (!activeCategories.hasActivities && detailTab === "activities") {
-      if (activeCategories.hasTasks) setDetailTab("tasks");
-      else if (activeCategories.hasDeals) setDetailTab("deals");
-    } else if (!activeCategories.hasDeals && detailTab === "deals") {
-      if (activeCategories.hasTasks) setDetailTab("tasks");
-      else if (activeCategories.hasActivities) setDetailTab("activities");
-    }
+    const isCurrentTabActive =
+      (detailTab === "tasks" && activeCategories.hasTasks) ||
+      (detailTab === "activities" && activeCategories.hasActivities) ||
+      (detailTab === "deals" && activeCategories.hasDeals) ||
+      (detailTab === "companies" && activeCategories.hasCompanies) ||
+      (detailTab === "contacts" && activeCategories.hasContacts);
+
+    if (isCurrentTabActive) return;
+
+    if (activeCategories.hasTasks) setDetailTab("tasks");
+    else if (activeCategories.hasActivities) setDetailTab("activities");
+    else if (activeCategories.hasDeals) setDetailTab("deals");
+    else if (activeCategories.hasCompanies) setDetailTab("companies");
+    else if (activeCategories.hasContacts) setDetailTab("contacts");
   }, [activeCategories, detailTab]);
 
   const handleToggleStage = (stageVal: string) => {
@@ -302,6 +322,10 @@ export default function ReportsPage() {
         setDetailTab("tasks");
       } else if (updated.some((s) => s.startsWith("deal:") || s === "deals")) {
         setDetailTab("deals");
+      } else if (updated.some((s) => s.startsWith("company:") || s === "companies")) {
+        setDetailTab("companies");
+      } else if (updated.some((s) => s.startsWith("contact:") || s === "contacts")) {
+        setDetailTab("contacts");
       }
 
       fetchReport(startDate, endDate, selectedUserId, updated);
@@ -353,6 +377,7 @@ export default function ReportsPage() {
 
     const s = getIsoDate(start);
     const e = getIsoDate(now);
+    setDateError(null);
     setStartDate(s);
     setEndDate(e);
     fetchReport(s, e, selectedUserId, selectedStages);
@@ -361,15 +386,19 @@ export default function ReportsPage() {
   // Fetch Report Data
   const fetchReport = useCallback(
     async (sDate?: string, eDate?: string, targetUserId?: string, targetStage?: string | string[]) => {
+      const effectiveStart = sDate !== undefined ? sDate : startDate;
+      const effectiveEnd = eDate !== undefined ? eDate : endDate;
+      const validationMsg = validateDateRange(effectiveStart, effectiveEnd);
+      if (validationMsg) {
+        setDateError(validationMsg);
+        return;
+      }
+
+      setDateError(null);
       setLoading(true);
       setError(null);
       try {
         const stageParam = targetStage !== undefined ? targetStage : selectedStages;
-        const effectiveStart = sDate || startDate;
-        let effectiveEnd = eDate || endDate;
-        if (effectiveStart && effectiveEnd && effectiveEnd < effectiveStart) {
-          effectiveEnd = effectiveStart;
-        }
 
         const res = await api.getEfficiencyReport({
           start_date: effectiveStart,
@@ -384,7 +413,7 @@ export default function ReportsPage() {
         setLoading(false);
       }
     },
-    [startDate, endDate, selectedUserId, selectedStages]
+    [startDate, endDate, selectedUserId, selectedStages, validateDateRange]
   );
 
   // Initial Load: User & Lookups
@@ -430,12 +459,18 @@ export default function ReportsPage() {
 
   // Handle Export CSV
   const handleDownloadCsv = async () => {
+    const validationMsg = validateDateRange(startDate, endDate);
+    if (validationMsg) {
+      setDateError(validationMsg);
+      return;
+    }
+
+    setDateError(null);
     setIsExporting(true);
     try {
-      const exportEnd = endDate < startDate ? startDate : endDate;
       await api.downloadReportCsv({
         start_date: startDate,
-        end_date: exportEnd,
+        end_date: endDate,
         user_id: selectedUserId || undefined,
         stage: selectedStages.length > 0 ? selectedStages : undefined,
       });
@@ -460,6 +495,85 @@ export default function ReportsPage() {
     }
     return null;
   }, [reportData]);
+
+  // Filtered detailed records for the Granular Logs & Records Tabs search bar
+  const filteredDetailRecords = useMemo(() => {
+    const q = detailSearch.trim().toLowerCase();
+    const matchesQuery = (values: Array<string | number | null | undefined>) =>
+      !q || values.some((v) => v != null && String(v).toLowerCase().includes(q));
+
+    const tasks = (activeReport?.recent_tasks || []).filter((t) =>
+      matchesQuery([
+        t.title,
+        t.status,
+        t.status.replace("_", " "),
+        t.priority,
+        t.due_date ? formatDate(t.due_date) : "none",
+        formatDate(t.created_at),
+      ])
+    );
+
+    const activities = (activeReport?.recent_activities || []).filter((a) =>
+      matchesQuery([
+        a.type,
+        a.type.replace("_", " "),
+        a.subject,
+        a.is_completed ? "completed" : "pending",
+        a.scheduled_at ? formatDate(a.scheduled_at) : "",
+        formatDate(a.created_at),
+      ])
+    );
+
+    const deals = (activeReport?.recent_deals || []).filter((d) =>
+      matchesQuery([
+        d.title,
+        d.amount,
+        formatCurrency(d.amount, d.currency),
+        d.stage_name || "unknown",
+        d.is_won ? "won" : d.is_lost ? "lost" : "in pipeline",
+        formatDate(d.created_at),
+      ])
+    );
+
+    const companies = (activeReport?.recent_companies || []).filter((comp) =>
+      matchesQuery([
+        comp.name,
+        comp.industry,
+        comp.stage || "not contacted",
+        comp.website,
+        formatDate(comp.created_at),
+      ])
+    );
+
+    const contacts = (activeReport?.recent_contacts || []).filter((c) =>
+      matchesQuery([
+        c.full_name,
+        c.company_name,
+        c.job_title,
+        c.stage || "not contacted",
+        c.email,
+        formatDate(c.created_at),
+      ])
+    );
+
+    return { tasks, activities, deals, companies, contacts };
+  }, [activeReport, detailSearch]);
+
+  const renderNoSearchMatchState = (label: string) => (
+    <div className="p-8 text-center text-xs text-slate-400 space-y-2">
+      <p>
+        No {label} match{" "}
+        <span className="font-semibold text-slate-600">&ldquo;{detailSearch.trim()}&rdquo;</span>.
+      </p>
+      <button
+        type="button"
+        onClick={() => setDetailSearch("")}
+        className="text-[#00AEEF] hover:underline font-medium cursor-pointer"
+      >
+        Clear search
+      </button>
+    </div>
+  );
 
   // Color schemes for ratings
   const getRatingBadge = (rating: string) => {
@@ -559,30 +673,54 @@ export default function ReportsPage() {
     return stageVal.replace("_", " ");
   };
 
-  return (
-    <div className="p-4 md:p-8 space-y-6 max-w-7xl mx-auto print:p-0 print:max-w-none">
-      {/* Print-Only Header */}
-      <div className="hidden print:block mb-6 border-b pb-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              smart<span className="text-[#00AEEF]">Eco</span> CRM
-            </h1>
-            <p className="text-sm font-medium text-slate-600">
-              Executive Performance & Efficiency Report
-            </p>
-          </div>
-          <div className="text-right text-xs text-slate-500">
-            <div>
-              Period: {startDate} to {endDate}
-            </div>
-            <div suppressHydrationWarning>
-              Generated: {mounted ? formatDate(new Date().toISOString()) : ""}
-            </div>
-          </div>
-        </div>
-      </div>
+  const focusDetailTab = (tab: "tasks" | "activities" | "deals" | "companies" | "contacts") => {
+    setDetailTab(tab);
+    const el = document.getElementById("report-details-section");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
 
+  const renderCardNamePreview = (
+    items: Array<{ id: string; label: string; tab?: "tasks" | "activities" | "deals" | "companies" | "contacts" }>,
+    defaultTab: "tasks" | "activities" | "deals" | "companies" | "contacts",
+    pillClassName = "bg-slate-100 text-slate-700 border-slate-200"
+  ) => {
+    if (!items || items.length === 0) return null;
+    const maxVisible = 3;
+    const visible = items.slice(0, maxVisible);
+    const remaining = items.length - maxVisible;
+    return (
+      <div className="flex flex-wrap items-center gap-1 mt-2">
+        {visible.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => focusDetailTab(item.tab || defaultTab)}
+            title={item.label}
+            className={cn(
+              "max-w-[160px] truncate px-2 py-0.5 rounded text-[11px] font-medium border transition-opacity hover:opacity-80 cursor-pointer",
+              pillClassName
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+        {remaining > 0 && (
+          <button
+            type="button"
+            onClick={() => focusDetailTab(defaultTab)}
+            className="px-1.5 py-0.5 rounded text-[11px] font-semibold text-sky-600 hover:text-sky-800 cursor-pointer"
+          >
+            +{remaining} more
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="w-full px-4 pt-3 pb-6 md:px-6 md:pt-4 md:pb-8 space-y-5 print:p-0 print:max-w-none">
       {/* Screen Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
         <div>
@@ -606,7 +744,7 @@ export default function ReportsPage() {
             variant="outline"
             size="sm"
             onClick={handleDownloadCsv}
-            disabled={isExporting || loading}
+            disabled={isExporting || loading || Boolean(dateError)}
             className="border-slate-300 text-slate-700 hover:bg-slate-50 gap-2 shadow-xs"
             title="Download full report data as CSV spreadsheet"
           >
@@ -629,6 +767,28 @@ export default function ReportsPage() {
             <Printer className="h-4 w-4" />
             <span>Print / PDF</span>
           </Button>
+        </div>
+      </div>
+
+      {/* Print-Only Header */}
+      <div className="hidden print:block print:!mt-0 mb-6 border-b pb-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">
+              smart<span className="text-[#00AEEF]">Eco</span> CRM
+            </h1>
+            <p className="text-sm font-medium text-slate-600">
+              Executive Performance & Efficiency Report
+            </p>
+          </div>
+          <div className="text-right text-xs text-slate-500">
+            <div>
+              Period: {startDate} to {endDate}
+            </div>
+            <div suppressHydrationWarning>
+              Generated: {mounted ? formatDate(new Date().toISOString()) : ""}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -675,15 +835,19 @@ export default function ReportsPage() {
             <input
               type="date"
               value={startDate}
+              max={endDate || undefined}
               onChange={(e) => {
                 const val = e.target.value;
                 setStartDate(val);
-                if (val && endDate && val > endDate) {
-                  setEndDate(val);
-                }
+                setDateError(validateDateRange(val, endDate));
                 setActivePreset("custom");
               }}
-              className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 shadow-2xs focus:border-[#00AEEF] focus:outline-hidden focus:ring-1 focus:ring-[#00AEEF]"
+              className={cn(
+                "w-full h-9 rounded-md border bg-white px-3 text-sm text-slate-900 shadow-2xs focus:outline-hidden focus:ring-1",
+                dateError
+                  ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500"
+                  : "border-slate-300 focus:border-[#00AEEF] focus:ring-[#00AEEF]"
+              )}
             />
           </div>
 
@@ -696,17 +860,19 @@ export default function ReportsPage() {
             <input
               type="date"
               value={endDate}
-              min={startDate}
+              min={startDate || undefined}
               onChange={(e) => {
                 const val = e.target.value;
-                if (startDate && val && val < startDate) {
-                  setEndDate(startDate);
-                } else {
-                  setEndDate(val);
-                }
+                setEndDate(val);
+                setDateError(validateDateRange(startDate, val));
                 setActivePreset("custom");
               }}
-              className="w-full h-9 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 shadow-2xs focus:border-[#00AEEF] focus:outline-hidden focus:ring-1 focus:ring-[#00AEEF]"
+              className={cn(
+                "w-full h-9 rounded-md border bg-white px-3 text-sm text-slate-900 shadow-2xs focus:outline-hidden focus:ring-1",
+                dateError
+                  ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500"
+                  : "border-slate-300 focus:border-[#00AEEF] focus:ring-[#00AEEF]"
+              )}
             />
           </div>
 
@@ -920,7 +1086,7 @@ export default function ReportsPage() {
               type="button"
               variant="default"
               onClick={() => fetchReport(startDate, endDate, selectedUserId, selectedStages)}
-              disabled={loading}
+              disabled={loading || Boolean(dateError)}
               className="w-full h-9 gap-2 bg-[#00AEEF] hover:bg-[#0098d4] text-white font-semibold shadow-xs"
             >
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
@@ -928,6 +1094,14 @@ export default function ReportsPage() {
             </Button>
           </div>
         </div>
+
+        {/* Date Validation Alert */}
+        {dateError && (
+          <div className="flex items-center gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
+            <span>{dateError}</span>
+          </div>
+        )}
 
         {/* Active Stage Filters Indicator Banner */}
         {selectedStages.length > 0 && (
@@ -1111,6 +1285,11 @@ export default function ReportsPage() {
                         • {activeReport?.tasks.on_time_rate || 0}% on-time
                       </span>
                     </div>
+                    {renderCardNamePreview(
+                      (activeReport?.recent_tasks || []).map((t) => ({ id: t.id, label: t.title })),
+                      "tasks",
+                      "bg-blue-50/70 text-blue-800 border-blue-200/80"
+                    )}
                   </div>
                   <div className="flex items-center gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
                     <span>Pending: {activeReport?.tasks.pending || 0}</span>
@@ -1153,6 +1332,11 @@ export default function ReportsPage() {
                       <span>•</span>
                       <span>Emails: {activeReport?.activities.emails || 0}</span>
                     </div>
+                    {renderCardNamePreview(
+                      (activeReport?.recent_activities || []).map((a) => ({ id: a.id, label: a.subject })),
+                      "activities",
+                      "bg-purple-50/70 text-purple-800 border-purple-200/80"
+                    )}
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
                     <span>Notes: {activeReport?.activities.notes || 0}</span>
@@ -1184,6 +1368,11 @@ export default function ReportsPage() {
                         • {activeReport?.deals.win_rate || 0}% win rate
                       </span>
                     </div>
+                    {renderCardNamePreview(
+                      (activeReport?.recent_deals || []).map((d) => ({ id: d.id, label: d.title })),
+                      "deals",
+                      "bg-emerald-50/70 text-emerald-800 border-emerald-200/80"
+                    )}
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
                     <span>
@@ -1216,6 +1405,22 @@ export default function ReportsPage() {
                       <span>•</span>
                       <span>{activeReport?.crm_impact.companies_created || 0} companies</span>
                     </div>
+                    {renderCardNamePreview(
+                      [
+                        ...(activeReport?.recent_contacts || []).map((c) => ({
+                          id: `c-${c.id}`,
+                          label: `👤 ${c.full_name}`,
+                          tab: "contacts" as const,
+                        })),
+                        ...(activeReport?.recent_companies || []).map((comp) => ({
+                          id: `comp-${comp.id}`,
+                          label: `🏢 ${comp.name}`,
+                          tab: "companies" as const,
+                        })),
+                      ],
+                      (activeReport?.recent_contacts?.length || 0) > 0 ? "contacts" : "companies",
+                      "bg-amber-50/80 text-amber-900 border-amber-200/80"
+                    )}
                   </div>
                   <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400">
                     New records introduced to the workspace
@@ -1242,6 +1447,14 @@ export default function ReportsPage() {
                     <div className="text-xs text-slate-500 mt-1">
                       Filtered company stage records
                     </div>
+                    {renderCardNamePreview(
+                      (activeReport?.recent_companies || []).map((comp) => ({
+                        id: comp.id,
+                        label: comp.name,
+                      })),
+                      "companies",
+                      "bg-amber-50/80 text-amber-900 border-amber-200/80"
+                    )}
                   </div>
                   <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400">
                     Corporate accounts in this period
@@ -1268,6 +1481,14 @@ export default function ReportsPage() {
                     <div className="text-xs text-slate-500 mt-1">
                       Filtered contact stage records
                     </div>
+                    {renderCardNamePreview(
+                      (activeReport?.recent_contacts || []).map((c) => ({
+                        id: c.id,
+                        label: c.full_name,
+                      })),
+                      "contacts",
+                      "bg-amber-50/80 text-amber-900 border-amber-200/80"
+                    )}
                   </div>
                   <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400">
                     Individual contacts in this period
@@ -1497,57 +1718,150 @@ export default function ReportsPage() {
           )}
 
           {/* Granular Logs & Records Tabs */}
-          {activeReport && (activeCategories.all || activeCategories.hasTasks || activeCategories.hasActivities || activeCategories.hasDeals) && (
-            <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+          {activeReport &&
+            (activeCategories.all ||
+              activeCategories.hasTasks ||
+              activeCategories.hasActivities ||
+              activeCategories.hasDeals ||
+              activeCategories.hasCompanies ||
+              activeCategories.hasContacts) && (
+            <div id="report-details-section" className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
               {/* Tab Selector Header */}
-              <div className="border-b border-slate-200 flex items-center gap-2 px-4 bg-slate-50/50 print:hidden">
-                {(activeCategories.all || activeCategories.hasTasks) && (
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab("tasks")}
-                    className={cn(
-                      "py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5",
-                      detailTab === "tasks"
-                        ? "border-[#00AEEF] text-[#00AEEF]"
-                        : "border-transparent text-slate-500 hover:text-slate-700"
-                    )}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>Tasks ({activeReport.recent_tasks.length})</span>
-                  </button>
-                )}
+              <div className="border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 px-4 bg-slate-50/50 print:hidden">
+                <div className="flex flex-wrap items-center gap-2">
+                  {(activeCategories.all || activeCategories.hasTasks) && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab("tasks")}
+                      className={cn(
+                        "py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5",
+                        detailTab === "tasks"
+                          ? "border-[#00AEEF] text-[#00AEEF]"
+                          : "border-transparent text-slate-500 hover:text-slate-700"
+                      )}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>
+                        Tasks (
+                        {detailSearch.trim()
+                          ? `${filteredDetailRecords.tasks.length}/${activeReport.recent_tasks.length}`
+                          : activeReport.recent_tasks.length}
+                        )
+                      </span>
+                    </button>
+                  )}
 
-                {(activeCategories.all || activeCategories.hasActivities) && (
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab("activities")}
-                    className={cn(
-                      "py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5",
-                      detailTab === "activities"
-                        ? "border-[#00AEEF] text-[#00AEEF]"
-                        : "border-transparent text-slate-500 hover:text-slate-700"
-                    )}
-                  >
-                    <CalendarCheck2 className="h-3.5 w-3.5" />
-                    <span>Activities ({activeReport.recent_activities.length})</span>
-                  </button>
-                )}
+                  {(activeCategories.all || activeCategories.hasActivities) && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab("activities")}
+                      className={cn(
+                        "py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5",
+                        detailTab === "activities"
+                          ? "border-[#00AEEF] text-[#00AEEF]"
+                          : "border-transparent text-slate-500 hover:text-slate-700"
+                      )}
+                    >
+                      <CalendarCheck2 className="h-3.5 w-3.5" />
+                      <span>
+                        Activities (
+                        {detailSearch.trim()
+                          ? `${filteredDetailRecords.activities.length}/${activeReport.recent_activities.length}`
+                          : activeReport.recent_activities.length}
+                        )
+                      </span>
+                    </button>
+                  )}
 
-                {(activeCategories.all || activeCategories.hasDeals) && (
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab("deals")}
-                    className={cn(
-                      "py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5",
-                      detailTab === "deals"
-                        ? "border-[#00AEEF] text-[#00AEEF]"
-                        : "border-transparent text-slate-500 hover:text-slate-700"
-                    )}
-                  >
-                    <TrendingUp className="h-3.5 w-3.5" />
-                    <span>Deals ({activeReport.recent_deals.length})</span>
-                  </button>
-                )}
+                  {(activeCategories.all || activeCategories.hasDeals) && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab("deals")}
+                      className={cn(
+                        "py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5",
+                        detailTab === "deals"
+                          ? "border-[#00AEEF] text-[#00AEEF]"
+                          : "border-transparent text-slate-500 hover:text-slate-700"
+                      )}
+                    >
+                      <TrendingUp className="h-3.5 w-3.5" />
+                      <span>
+                        Deals (
+                        {detailSearch.trim()
+                          ? `${filteredDetailRecords.deals.length}/${activeReport.recent_deals.length}`
+                          : activeReport.recent_deals.length}
+                        )
+                      </span>
+                    </button>
+                  )}
+
+                  {(activeCategories.all || activeCategories.hasCompanies) && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab("companies")}
+                      className={cn(
+                        "py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5",
+                        detailTab === "companies"
+                          ? "border-[#00AEEF] text-[#00AEEF]"
+                          : "border-transparent text-slate-500 hover:text-slate-700"
+                      )}
+                    >
+                      <Building2 className="h-3.5 w-3.5" />
+                      <span>
+                        Companies (
+                        {detailSearch.trim()
+                          ? `${filteredDetailRecords.companies.length}/${activeReport.recent_companies?.length || 0}`
+                          : activeReport.recent_companies?.length || 0}
+                        )
+                      </span>
+                    </button>
+                  )}
+
+                  {(activeCategories.all || activeCategories.hasContacts) && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab("contacts")}
+                      className={cn(
+                        "py-3 px-3 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5",
+                        detailTab === "contacts"
+                          ? "border-[#00AEEF] text-[#00AEEF]"
+                          : "border-transparent text-slate-500 hover:text-slate-700"
+                      )}
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      <span>
+                        Contacts (
+                        {detailSearch.trim()
+                          ? `${filteredDetailRecords.contacts.length}/${activeReport.recent_contacts?.length || 0}`
+                          : activeReport.recent_contacts?.length || 0}
+                        )
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Search Input */}
+                <div className="relative w-full sm:w-64 mb-2 sm:mb-0">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={detailSearch}
+                    onChange={(e) => setDetailSearch(e.target.value)}
+                    placeholder={`Search ${detailTab}...`}
+                    aria-label="Search report details table"
+                    className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-slate-200 bg-white text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#00AEEF]/30 focus:border-[#00AEEF]"
+                  />
+                  {detailSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailSearch("")}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Tab 1: Tasks */}
@@ -1557,6 +1871,8 @@ export default function ReportsPage() {
                     <div className="p-8 text-center text-xs text-slate-400">
                       No tasks found in this time range.
                     </div>
+                  ) : filteredDetailRecords.tasks.length === 0 ? (
+                    renderNoSearchMatchState("tasks")
                   ) : (
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 text-slate-500 font-semibold text-[11px] uppercase border-b border-slate-200">
@@ -1569,7 +1885,7 @@ export default function ReportsPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {activeReport.recent_tasks.map((t) => (
+                        {filteredDetailRecords.tasks.map((t) => (
                           <tr key={t.id} className="hover:bg-slate-50/60">
                             <td className="py-2.5 px-4 font-medium text-slate-800">{t.title}</td>
                             <td className="py-2.5 px-4">
@@ -1619,6 +1935,8 @@ export default function ReportsPage() {
                     <div className="p-8 text-center text-xs text-slate-400">
                       No activities logged in this time range.
                     </div>
+                  ) : filteredDetailRecords.activities.length === 0 ? (
+                    renderNoSearchMatchState("activities")
                   ) : (
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 text-slate-500 font-semibold text-[11px] uppercase border-b border-slate-200">
@@ -1631,7 +1949,7 @@ export default function ReportsPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {activeReport.recent_activities.map((a) => (
+                        {filteredDetailRecords.activities.map((a) => (
                           <tr key={a.id} className="hover:bg-slate-50/60">
                             <td className="py-2.5 px-4">
                               <div className="flex items-center gap-1.5 font-medium capitalize text-slate-800">
@@ -1672,6 +1990,8 @@ export default function ReportsPage() {
                     <div className="p-8 text-center text-xs text-slate-400">
                       No deals managed or closed in this time range.
                     </div>
+                  ) : filteredDetailRecords.deals.length === 0 ? (
+                    renderNoSearchMatchState("deals")
                   ) : (
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 text-slate-500 font-semibold text-[11px] uppercase border-b border-slate-200">
@@ -1684,7 +2004,7 @@ export default function ReportsPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {activeReport.recent_deals.map((d) => (
+                        {filteredDetailRecords.deals.map((d) => (
                           <tr key={d.id} className="hover:bg-slate-50/60">
                             <td className="py-2.5 px-4 font-semibold text-slate-900">{d.title}</td>
                             <td className="py-2.5 px-4 font-bold text-slate-800">
@@ -1712,6 +2032,92 @@ export default function ReportsPage() {
                             </td>
                             <td className="py-2.5 px-4 text-slate-400">
                               {formatDate(d.created_at)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+
+              {/* Tab 4: Companies */}
+              {detailTab === "companies" && (
+                <div className="overflow-x-auto">
+                  {!activeReport.recent_companies || activeReport.recent_companies.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-400">
+                      No companies created in this time range.
+                    </div>
+                  ) : filteredDetailRecords.companies.length === 0 ? (
+                    renderNoSearchMatchState("companies")
+                  ) : (
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-500 font-semibold text-[11px] uppercase border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-4">Company Name</th>
+                          <th className="py-2.5 px-4">Industry</th>
+                          <th className="py-2.5 px-4">Stage</th>
+                          <th className="py-2.5 px-4">Website</th>
+                          <th className="py-2.5 px-4">Created Date</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredDetailRecords.companies.map((comp) => (
+                          <tr key={comp.id} className="hover:bg-slate-50/60">
+                            <td className="py-2.5 px-4 font-semibold text-slate-900">{comp.name}</td>
+                            <td className="py-2.5 px-4 text-slate-600">{comp.industry || "—"}</td>
+                            <td className="py-2.5 px-4">
+                              <span className="px-2 py-0.5 rounded-md bg-amber-50 font-medium text-amber-800 border border-amber-200 text-[11px]">
+                                {comp.stage || "Not Contacted"}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4 text-slate-500">{comp.website || "—"}</td>
+                            <td className="py-2.5 px-4 text-slate-400">
+                              {formatDate(comp.created_at)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+
+              {/* Tab 5: Contacts */}
+              {detailTab === "contacts" && (
+                <div className="overflow-x-auto">
+                  {!activeReport.recent_contacts || activeReport.recent_contacts.length === 0 ? (
+                    <div className="p-8 text-center text-xs text-slate-400">
+                      No contacts created in this time range.
+                    </div>
+                  ) : filteredDetailRecords.contacts.length === 0 ? (
+                    renderNoSearchMatchState("contacts")
+                  ) : (
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-500 font-semibold text-[11px] uppercase border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-4">Contact Name</th>
+                          <th className="py-2.5 px-4">Company</th>
+                          <th className="py-2.5 px-4">Position</th>
+                          <th className="py-2.5 px-4">Stage</th>
+                          <th className="py-2.5 px-4">Email</th>
+                          <th className="py-2.5 px-4">Created Date</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredDetailRecords.contacts.map((c) => (
+                          <tr key={c.id} className="hover:bg-slate-50/60">
+                            <td className="py-2.5 px-4 font-semibold text-slate-900">{c.full_name}</td>
+                            <td className="py-2.5 px-4 text-slate-600">{c.company_name || "—"}</td>
+                            <td className="py-2.5 px-4 text-slate-600">{c.job_title || "—"}</td>
+                            <td className="py-2.5 px-4">
+                              <span className="px-2 py-0.5 rounded-md bg-sky-50 font-medium text-sky-800 border border-sky-200 text-[11px]">
+                                {c.stage || "Not Contacted"}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4 text-slate-500">{c.email || "—"}</td>
+                            <td className="py-2.5 px-4 text-slate-400">
+                              {formatDate(c.created_at)}
                             </td>
                           </tr>
                         ))}

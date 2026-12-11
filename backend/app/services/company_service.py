@@ -5,7 +5,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.core.duplicate_detection import check_company_duplicate, extract_domain
+from backend.app.core.duplicate_detection import (
+    check_company_duplicate,
+    extract_domain,
+    raise_bulk_duplicate_conflict,
+)
 from backend.app.models.company import Company
 from backend.app.models.user import User
 from backend.app.schemas.company import CompanyCreate, CompanyUpdate
@@ -146,6 +150,86 @@ class CompanyService:
                 detail="Failed to retrieve created company",
             )
         return created
+
+    @staticmethod
+    async def bulk_create_companies(
+        db: AsyncSession, companies_in: List[CompanyCreate], current_user: Optional[User] = None
+    ) -> List[Company]:
+        """Batch create companies with single-pass duplicate domain checks."""
+        if not companies_in:
+            return []
+
+        workspace = getattr(current_user, "company_name", None) if current_user else None
+        user_id = current_user.id if current_user else None
+        is_admin = (getattr(current_user, "role", "agent") == "admin") if current_user else False
+
+        existing_stmt = select(Company.name, Company.website).where(Company.website.isnot(None))
+        if workspace:
+            existing_stmt = existing_stmt.where(Company.company_name == workspace)
+        elif user_id and not is_admin:
+            existing_stmt = existing_stmt.where(Company.user_id == user_id)
+
+        seen_domains: dict[str, str] = {}
+        existing_rows = await db.execute(existing_stmt)
+        for row in existing_rows.all():
+            dom = extract_domain(row.website)
+            if dom and dom not in seen_domains:
+                seen_domains[dom] = row.name
+
+        new_companies: List[Company] = []
+        created_ids: List[uuid.UUID] = []
+        duplicate_errors: List[str] = []
+
+        for idx, company_in in enumerate(companies_in, start=1):
+            company_data = company_in.model_dump()
+            if current_user:
+                if not company_data.get("company_name") and workspace:
+                    company_data["company_name"] = workspace
+                if not company_data.get("user_id") or not is_admin:
+                    company_data["user_id"] = user_id
+
+            domain = extract_domain(company_in.website)
+            if not domain or ("." not in domain and domain != "localhost"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Row {idx} ({company_in.name}): A valid corporate website URL with domain is required.",
+                )
+
+            if domain in seen_domains:
+                duplicate_errors.append(
+                    f"Row {idx} ({company_in.name}): website domain '{domain}' already exists ('{seen_domains[domain]}')."
+                )
+                continue
+
+            seen_domains[domain] = company_in.name
+            company_id = uuid.uuid4()
+            new_companies.append(Company(id=company_id, **company_data))
+            created_ids.append(company_id)
+
+        if duplicate_errors:
+            raise_bulk_duplicate_conflict("company", duplicate_errors)
+
+        db.add_all(new_companies)
+        await db.flush()
+
+        created_by_id: dict[uuid.UUID, Company] = {}
+        for i in range(0, len(created_ids), 500):
+            batch_ids = created_ids[i : i + 500]
+            stmt = (
+                select(Company)
+                .where(Company.id.in_(batch_ids))
+                .options(
+                    selectinload(Company.contacts),
+                    selectinload(Company.user),
+                    selectinload(Company.deals),
+                    selectinload(Company.activities),
+                )
+            )
+            res = await db.execute(stmt)
+            for c in res.scalars().all():
+                created_by_id[c.id] = c
+
+        return [created_by_id[cid] for cid in created_ids if cid in created_by_id]
 
     @staticmethod
     async def update_company(

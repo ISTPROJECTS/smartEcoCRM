@@ -95,10 +95,14 @@ class TaskService:
 
         if search and search.strip():
             term = f"%{search.strip()}%"
+            contact_full_name = Contact.first_name.concat(" ").concat(Contact.last_name)
             base_query = base_query.where(
                 or_(
                     Task.title.ilike(term),
                     Task.description.ilike(term),
+                    Task.deal.has(Deal.title.ilike(term)),
+                    Task.company.has(Company.name.ilike(term)),
+                    Task.contact.has(contact_full_name.ilike(term)),
                 )
             )
 

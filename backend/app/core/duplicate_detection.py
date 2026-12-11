@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from backend.app.models.company import Company
 from backend.app.models.contact import Contact
@@ -53,6 +54,25 @@ def extract_domain(url: Optional[str]) -> Optional[str]:
         return host
     except Exception:
         return None
+
+
+def raise_bulk_duplicate_conflict(entity_label: str, duplicate_errors: list[str], max_display: int = 100) -> None:
+    """Raise a 409 Conflict containing all detected duplicate row details."""
+    total_dups = len(duplicate_errors)
+    summary_lines = duplicate_errors[:max_display]
+    suffix = (
+        f"\n... and {total_dups - max_display} more duplicate row(s)."
+        if total_dups > max_display
+        else ""
+    )
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"Duplicate {entity_label} detected ({total_dups} duplicate row(s) found):\n"
+            + "\n".join(summary_lines)
+            + suffix
+        ),
+    )
 
 
 def normalize_phone(phone: Optional[str]) -> Optional[str]:
@@ -133,7 +153,7 @@ async def check_contact_duplicate(
     em_clean = (email or "").strip().lower() if email and email.strip() else None
     ph_digits = normalize_phone(phone)
 
-    query = select(Contact)
+    query = select(Contact).options(selectinload(Contact.company))
     if exclude_id:
         query = query.where(Contact.id != exclude_id)
 
@@ -141,6 +161,22 @@ async def check_contact_duplicate(
         query = query.where(Contact.company_name == workspace)
     elif user_id and not is_admin:
         query = query.where(Contact.user_id == user_id)
+
+    match_filters = []
+    if fn_clean and ln_clean:
+        match_filters.append(
+            (func.lower(func.trim(Contact.first_name)) == fn_clean)
+            & (func.lower(func.trim(Contact.last_name)) == ln_clean)
+        )
+    if em_clean:
+        match_filters.append(func.lower(func.trim(Contact.email)) == em_clean)
+    if ph_digits:
+        match_filters.append(Contact.phone.isnot(None))
+
+    if not match_filters:
+        return
+
+    query = query.where(or_(*match_filters))
 
     result = await db.execute(query)
     existing_contacts = result.scalars().all()

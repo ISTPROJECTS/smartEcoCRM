@@ -104,9 +104,13 @@ async def bulk_create_contacts(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
+    contacts = await ContactService.bulk_create_contacts(
+        db=db,
+        contacts_in=batch_in.items,
+        current_user=current_user,
+    )
     created_items = []
-    for item in batch_in.items:
-        contact = await ContactService.create_contact(db=db, contact_in=item, current_user=current_user)
+    for contact in contacts:
         resp = ContactResponse.model_validate(contact)
         resp.deals_count = len(contact.deals) if contact.deals else 0
         created_items.append(resp)

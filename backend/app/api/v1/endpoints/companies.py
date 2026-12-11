@@ -103,9 +103,13 @@ async def bulk_create_companies(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
+    companies = await CompanyService.bulk_create_companies(
+        db=db,
+        companies_in=batch_in.items,
+        current_user=current_user,
+    )
     created_items = []
-    for item in batch_in.items:
-        company = await CompanyService.create_company(db=db, company_in=item, current_user=current_user)
+    for company in companies:
         resp = CompanyResponse.model_validate(company)
         resp.contacts_count = len(company.contacts) if company.contacts else 0
         resp.deals_count = len(company.deals) if company.deals else 0

@@ -19,6 +19,8 @@ from backend.app.schemas.report import (
     ActivityItemSummary,
     ActivityReportMetrics,
     CRMImpactReportMetrics,
+    CompanyItemSummary,
+    ContactItemSummary,
     DealItemSummary,
     DealReportMetrics,
     ReportResponse,
@@ -91,7 +93,7 @@ def parse_report_stage_filter(stage: Optional[str]) -> Tuple[Optional[str], Opti
         return "contact", "all" if sub.lower() in ["", "all"] else sub
 
     # 3. Backward compatibility / legacy matches
-    if norm in ["call", "meeting", "email", "note", "follow_up"]:
+    if norm in ["call", "meeting", "email", "note", "follow_up"]:   
         return "activity", norm
     if norm in ["pending", "in_progress", "completed", "overdue"]:
         return "task", norm
@@ -412,8 +414,25 @@ class ReportService:
                 if "all" not in contact_subs:
                     contact_filter.append(or_(*[Contact.stage.ilike(f"%{s}%") for s in contact_subs]))
 
-        contacts_count = await db.scalar(select(func.count(Contact.id)).where(*contact_filter)) or 0
-        companies_count = await db.scalar(select(func.count(Company.id)).where(*company_filter)) or 0
+        contact_stmt = (
+            select(Contact)
+            .where(*contact_filter)
+            .options(selectinload(Contact.company))
+            .order_by(Contact.created_at.desc())
+        )
+        contact_res = await db.execute(contact_stmt)
+        user_contacts = list(contact_res.scalars().all())
+
+        company_stmt = (
+            select(Company)
+            .where(*company_filter)
+            .order_by(Company.created_at.desc())
+        )
+        company_res = await db.execute(company_stmt)
+        user_companies = list(company_res.scalars().all())
+
+        contacts_count = len(user_contacts)
+        companies_count = len(user_companies)
 
         crm_impact = CRMImpactReportMetrics(
             contacts_created=contacts_count,
@@ -504,6 +523,31 @@ class ReportService:
             for d in user_deals[:50]
         ]
 
+        recent_contacts = [
+            ContactItemSummary(
+                id=c.id,
+                full_name=f"{c.first_name or ''} {c.last_name or ''}".strip() or (c.email or "Unnamed Contact"),
+                email=c.email,
+                job_title=c.job_title,
+                stage=c.stage,
+                company_name=c.company.name if c.company else None,
+                created_at=c.created_at,
+            )
+            for c in user_contacts[:50]
+        ]
+
+        recent_companies = [
+            CompanyItemSummary(
+                id=comp.id,
+                name=comp.name,
+                industry=comp.industry,
+                stage=comp.stage,
+                website=comp.website,
+                created_at=comp.created_at,
+            )
+            for comp in user_companies[:50]
+        ]
+
         user_summary = UserSummaryItem(
             id=user.id,
             full_name=user.full_name,
@@ -525,6 +569,8 @@ class ReportService:
             recent_tasks=recent_tasks,
             recent_activities=recent_activities,
             recent_deals=recent_deals,
+            recent_contacts=recent_contacts,
+            recent_companies=recent_companies,
         )
 
     @classmethod

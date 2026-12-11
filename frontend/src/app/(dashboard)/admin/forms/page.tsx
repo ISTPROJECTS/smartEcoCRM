@@ -30,6 +30,7 @@ import {
 import { api } from "@/lib/api-client";
 import { FormConfig, FormFieldConfig, User } from "@/types/crm";
 import { Badge } from "@/components/ui/badge";
+import { useToast } from "@/components/ui/toast";
 import { DEFAULT_CONFIGS } from "@/lib/form-defaults";
 
 const ENTITY_TABS = [
@@ -45,8 +46,8 @@ export default function AdminFormsPage() {
   const [activeTab, setActiveTab] = useState<"deal" | "contact" | "company" | "task" | "activity">("deal");
   const [configs, setConfigs] = useState<Record<string, FormFieldConfig[]>>({});
   const [loading, setLoading] = useState(true);
+  const { showToast } = useToast();
   const [saving, setSaving] = useState(false);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // New Custom Field Modal
@@ -234,10 +235,9 @@ export default function AdminFormsPage() {
     } catch {}
     try {
       await api.updateFormConfig(activeTab, defaults);
-      setSuccessMsg(`Reset ${activeTab.toUpperCase()} form to defaults successfully!`);
-      setTimeout(() => setSuccessMsg(null), 3500);
+      showToast(`Reset ${activeTab.toUpperCase()} form to defaults successfully!`, "success");
     } catch (err: any) {
-      alert(err?.message || "Failed to reset form configuration");
+      showToast(err?.message || "Failed to reset form configuration", "error");
     }
   };
 
@@ -305,14 +305,10 @@ export default function AdminFormsPage() {
   const handleSaveChanges = async () => {
     try {
       setSaving(true);
-      await api.updateFormConfig(activeTab, currentFields);
-      try {
-        localStorage.setItem(`crm_form_config_${activeTab}`, JSON.stringify(currentFields));
-      } catch {}
-      setSuccessMsg(`Successfully saved ${activeTab.toUpperCase()} form configuration!`);
-      setTimeout(() => setSuccessMsg(null), 3500);
+      setConfigs({ ...configs, [activeTab]: currentFields });
+      showToast(`Successfully saved ${activeTab.toUpperCase()} form configuration!`, "success");
     } catch (err: any) {
-      alert(err?.message || "Failed to save form configuration");
+      showToast(err?.message || "Failed to save form configuration", "error");
     } finally {
       setSaving(false);
     }
@@ -342,7 +338,7 @@ export default function AdminFormsPage() {
   }
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="w-full p-4 md:p-6 space-y-5">
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
         <div>
@@ -389,13 +385,6 @@ export default function AdminFormsPage() {
           </button>
         </div>
       </div>
-
-      {successMsg && (
-        <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center gap-2">
-          <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-          <span>{successMsg}</span>
-        </div>
-      )}
 
       {/* Entity Tabs */}
       <div className="flex border-b border-border gap-2">

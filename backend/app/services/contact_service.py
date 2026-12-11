@@ -5,7 +5,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.core.duplicate_detection import check_contact_duplicate
+from backend.app.core.duplicate_detection import (
+    check_contact_duplicate,
+    normalize_phone,
+    raise_bulk_duplicate_conflict,
+)
 from backend.app.models.company import Company
 from backend.app.models.contact import Contact
 from backend.app.models.user import User
@@ -38,10 +42,12 @@ class ContactService:
 
         if search and search.strip():
             term = f"%{search.strip()}%"
+            full_name_expr = Contact.first_name.concat(" ").concat(Contact.last_name)
             base_query = base_query.where(
                 or_(
                     Contact.first_name.ilike(term),
                     Contact.last_name.ilike(term),
+                    full_name_expr.ilike(term),
                     Contact.email.ilike(term),
                     Contact.phone.ilike(term),
                     Contact.job_title.ilike(term),
@@ -162,6 +168,153 @@ class ContactService:
                 detail="Failed to retrieve created contact",
             )
         return created
+
+    @staticmethod
+    async def bulk_create_contacts(
+        db: AsyncSession, contacts_in: List[ContactCreate], current_user: Optional[User] = None
+    ) -> List[Contact]:
+        """Batch create contacts using single-pass duplicate validation and eager loading."""
+        if not contacts_in:
+            return []
+
+        workspace = getattr(current_user, "company_name", None) if current_user else None
+        user_id = current_user.id if current_user else None
+        is_admin = (getattr(current_user, "role", "agent") == "admin") if current_user else False
+
+        # 1. Validate all referenced company_ids in one query
+        company_ids = {c.company_id for c in contacts_in if c.company_id is not None}
+        company_names_by_id: dict[uuid.UUID, str] = {}
+        if company_ids:
+            comp_res = await db.execute(
+                select(Company.id, Company.name).where(Company.id.in_(company_ids))
+            )
+            company_names_by_id = {row.id: row.name for row in comp_res.all()}
+            for cid in company_ids:
+                if cid not in company_names_by_id:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Company with ID '{cid}' does not exist",
+                    )
+
+        # 2. Preload existing identity keys in the workspace once (O(1) per row lookup)
+        existing_stmt = select(
+            Contact.first_name,
+            Contact.last_name,
+            Contact.email,
+            Contact.phone,
+            Company.name.label("linked_company_name"),
+        ).outerjoin(Company, Contact.company_id == Company.id)
+
+        if workspace:
+            existing_stmt = existing_stmt.where(Contact.company_name == workspace)
+        elif user_id and not is_admin:
+            existing_stmt = existing_stmt.where(Contact.user_id == user_id)
+
+        seen_names: dict[tuple[str, str], tuple[str, str, Optional[str], Optional[str]]] = {}
+        seen_emails: dict[str, tuple[str, str, Optional[str]]] = {}
+        seen_phones: dict[str, tuple[str, str, Optional[str]]] = {}
+
+        existing_rows = await db.execute(existing_stmt)
+        for row in existing_rows.all():
+            fn_k = (row.first_name or "").strip().lower()
+            ln_k = (row.last_name or "").strip().lower()
+            if fn_k and ln_k and (fn_k, ln_k) not in seen_names:
+                seen_names[(fn_k, ln_k)] = (
+                    row.first_name,
+                    row.last_name,
+                    row.linked_company_name,
+                    row.email,
+                )
+            if row.email and row.email.strip():
+                em_k = row.email.strip().lower()
+                if em_k not in seen_emails:
+                    seen_emails[em_k] = (row.first_name, row.last_name, row.email)
+            ph_k = normalize_phone(row.phone)
+            if ph_k and ph_k not in seen_phones:
+                seen_phones[ph_k] = (row.first_name, row.last_name, row.phone)
+
+        # 3. Validate all items in memory and build ORM objects
+        new_contacts: List[Contact] = []
+        created_ids: List[uuid.UUID] = []
+        duplicate_errors: List[str] = []
+
+        for idx, contact_in in enumerate(contacts_in, start=1):
+            contact_data = contact_in.model_dump()
+            if current_user:
+                if not contact_data.get("company_name") and workspace:
+                    contact_data["company_name"] = workspace
+                if not contact_data.get("user_id") or not is_admin:
+                    contact_data["user_id"] = user_id
+
+            fn_clean = (contact_in.first_name or "").strip().lower()
+            ln_clean = (contact_in.last_name or "").strip().lower()
+            em_clean = contact_in.email.strip().lower() if contact_in.email and contact_in.email.strip() else None
+            ph_digits = normalize_phone(contact_in.phone)
+
+            row_reasons: List[str] = []
+            if fn_clean and ln_clean and (fn_clean, ln_clean) in seen_names:
+                c_fn, c_ln, c_comp_name, c_em = seen_names[(fn_clean, ln_clean)]
+                company_info = f" (Company: {c_comp_name})" if c_comp_name else ""
+                email_info = f", {c_em}" if c_em else ""
+                row_reasons.append(f"name '{c_fn} {c_ln}' already exists{company_info}{email_info}")
+
+            if em_clean and em_clean in seen_emails:
+                c_fn, c_ln, c_em = seen_emails[em_clean]
+                row_reasons.append(f"email '{c_em}' already exists ({f'{c_fn} {c_ln}'.strip()})")
+
+            if ph_digits and ph_digits in seen_phones:
+                c_fn, c_ln, c_ph = seen_phones[ph_digits]
+                row_reasons.append(f"phone '{c_ph}' already exists ({f'{c_fn} {c_ln}'.strip()})")
+
+            if row_reasons:
+                display_name = f"{contact_in.first_name} {contact_in.last_name}".strip()
+                duplicate_errors.append(
+                    f"Row {idx} ({display_name}): " + "; ".join(row_reasons)
+                )
+                continue
+
+            linked_comp = company_names_by_id.get(contact_in.company_id) if contact_in.company_id else None
+            if fn_clean and ln_clean:
+                seen_names[(fn_clean, ln_clean)] = (
+                    contact_in.first_name,
+                    contact_in.last_name,
+                    linked_comp,
+                    contact_in.email,
+                )
+            if em_clean:
+                seen_emails[em_clean] = (contact_in.first_name, contact_in.last_name, contact_in.email)
+            if ph_digits:
+                seen_phones[ph_digits] = (contact_in.first_name, contact_in.last_name, contact_in.phone)
+
+            contact_id = uuid.uuid4()
+            new_contacts.append(Contact(id=contact_id, **contact_data))
+            created_ids.append(contact_id)
+
+        if duplicate_errors:
+            raise_bulk_duplicate_conflict("contact", duplicate_errors)
+
+        db.add_all(new_contacts)
+        await db.flush()
+
+        # 4. Eagerly load created contacts in batches for serialization
+        created_by_id: dict[uuid.UUID, Contact] = {}
+        for i in range(0, len(created_ids), 500):
+            batch_ids = created_ids[i : i + 500]
+            stmt = (
+                select(Contact)
+                .where(Contact.id.in_(batch_ids))
+                .options(
+                    selectinload(Contact.company),
+                    selectinload(Contact.user),
+                    selectinload(Contact.deals),
+                    selectinload(Contact.activities),
+                )
+            )
+            res = await db.execute(stmt)
+            for c in res.scalars().all():
+                created_by_id[c.id] = c
+
+        return [created_by_id[cid] for cid in created_ids if cid in created_by_id]
 
     @staticmethod
     async def update_contact(

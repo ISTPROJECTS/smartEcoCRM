@@ -5,7 +5,6 @@ import {
   Search,
   X,
   Pin,
-  Lock,
   ChevronDown,
   Filter,
   RotateCcw,
@@ -42,11 +41,8 @@ export function CrmSearchFilter({
   onPresetChange,
   onFilterSubmit,
   onResetFilters,
-  totalRecords = 0,
 }: CrmSearchFilterProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [showPaywallModal, setShowPaywallModal] = useState(false);
-  const [simulatedRestriction, setSimulatedRestriction] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Filter values
@@ -152,9 +148,6 @@ export function CrmSearchFilter({
   const isContact = entityType === "contact";
   const myPresetName = isContact ? "My contacts" : "My companies";
 
-  // Is restricted if total records >= 1000 or user explicitly toggles simulation
-  const isRestricted = totalRecords >= 1000 || simulatedRestriction;
-
   // Close dropdown on click outside
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -259,29 +252,9 @@ export function CrmSearchFilter({
           type="text"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder={
-            isRestricted
-              ? "Limit reached, click for details"
-              : `Search ${isContact ? "contacts" : "companies"}...`
-          }
+          placeholder={`Search ${isContact ? "contacts" : "companies"}...`}
           className="flex-1 bg-transparent outline-none text-slate-800 placeholder:text-slate-400 text-xs min-w-[120px]"
         />
-
-        {/* 1,000 Records Limit Warning Pill (if restricted) */}
-        {isRestricted && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowPaywallModal(true);
-            }}
-            className="flex items-center gap-1 px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded text-[10px] font-semibold mr-1.5 hover:bg-amber-100"
-            title="1,000-record search restriction active"
-          >
-            <Lock className="h-3 w-3" />
-            <span>Limit reached</span>
-          </button>
-        )}
 
         {/* Clear & Search Icons */}
         {search && (
@@ -327,60 +300,10 @@ export function CrmSearchFilter({
                 {activePreset === "my" && <Pin className="h-3 w-3 text-[#1c9be8] fill-current" />}
               </button>
             </div>
-
-            {/* Plan restriction controls */}
-            <div className="pt-3 border-t border-slate-200 mt-3 space-y-1">
-              <button
-                type="button"
-                onClick={() => setShowPaywallModal(true)}
-                className="w-full text-left px-2 py-1.5 text-[11px] text-amber-600 hover:text-amber-800 flex items-center gap-1.5 font-medium"
-              >
-                <Lock className="h-3 w-3" />
-                <span>1,000 Limit Gate</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSimulatedRestriction(!simulatedRestriction)}
-                className="w-full text-left px-2 py-1 text-[10px] text-slate-500 hover:text-slate-700 underline"
-              >
-                {simulatedRestriction ? "Deactivate test limit" : "Simulate 1k limit"}
-              </button>
-            </div>
           </div>
 
           {/* Right Filter Form */}
           <div className="flex-1 p-4 flex flex-col justify-between max-h-[480px] overflow-y-auto relative">
-            {/* If 1,000-record search limit is triggered, show overlay over form while preserving underlying DOM */}
-            {isRestricted && (
-              <div className="absolute inset-0 bg-white/95 backdrop-blur-xs z-20 flex flex-col items-center justify-center p-6 text-center space-y-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 border border-blue-200 text-[#1c9be8]">
-                  <Lock className="h-6 w-6 stroke-[2]" />
-                </div>
-                <h4 className="text-sm font-bold text-slate-800">Maximum search limit reached</h4>
-                <p className="text-xs text-slate-600 max-w-sm leading-relaxed text-justify px-2">
-                  {isContact ? "Contact" : "Company"} search limit (1000) reached. We are striving to improve
-                  service quality and performance to fit your business scale. The amount of data increases as
-                  your business grows: new tasks, deals and other entities are created every day.
-                </p>
-                <div className="flex items-center gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => alert("Commercial upgrade plans: Standard, Professional, Enterprise.")}
-                    className="px-5 py-2 rounded bg-[#80c200] hover:bg-[#72ad00] text-white text-xs font-bold uppercase tracking-wider shadow-sm transition-colors"
-                  >
-                    UPGRADE
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSimulatedRestriction(false)}
-                    className="px-3 py-1.5 text-xs text-[#1c9be8] hover:underline"
-                  >
-                    View underlying filter fields
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* Underlying Verified Filter Fields (Preserved in DOM) */}
             <div className="space-y-3">
               {isContact ? (
@@ -704,47 +627,6 @@ export function CrmSearchFilter({
                   Find
                 </button>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Bitrix24 Verified 1,000-Record Search Restriction Paywall Modal */}
-      {showPaywallModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="w-full max-w-md bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden text-center p-6 space-y-4">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-blue-50 border-2 border-blue-200 text-[#1c9be8]">
-              <Lock className="h-8 w-8 stroke-[2]" />
-            </div>
-
-            <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-              Maximum search limit reached
-            </h3>
-
-            <p className="text-xs text-slate-600 leading-relaxed text-justify px-2">
-              {isContact ? "Contact" : "Company"} search limit (1000) reached. We are striving to improve
-              service quality and performance to fit your business scale. The amount of data increases as
-              your business grows: new tasks, deals and other entities are created every day.
-            </p>
-
-            <div className="pt-2 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  alert("Commercial upgrade options: Standard, Professional, Enterprise.");
-                  setShowPaywallModal(false);
-                }}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#80c200] hover:bg-[#72ad00] text-white text-xs font-bold tracking-wider uppercase shadow-md transition-colors"
-              >
-                UPGRADE
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPaywallModal(false)}
-                className="w-full py-2 text-xs font-medium text-slate-500 hover:text-slate-800"
-              >
-                Dismiss
-              </button>
             </div>
           </div>
         </div>

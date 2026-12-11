@@ -7,6 +7,7 @@ import { CompanySidePanel } from "@/components/crm/company-side-panel";
 import { DeleteCompanyDialog } from "@/components/crm/delete-company-dialog";
 import { BulkCreateModal } from "@/components/crm/bulk-create-modal";
 import { LoadingState, EmptyState, ErrorState } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
 import { Company, User } from "@/types/crm";
 import { api } from "@/lib/api-client";
 
@@ -64,20 +65,14 @@ export default function CompaniesPage() {
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [deletingCompany, setDeletingCompany] = useState<Company | null>(null);
 
-  // Success & Warning Notification Banners
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [warningMessage, setWarningMessage] = useState<string | null>(null);
+  const { showToast } = useToast();
 
   function triggerSuccess(msg: string) {
-    setWarningMessage(null);
-    setSuccessMessage(msg);
-    setTimeout(() => setSuccessMessage(null), 4000);
+    showToast(msg, "success");
   }
 
   function triggerWarning(msg: string) {
-    setSuccessMessage(null);
-    setWarningMessage(msg);
-    setTimeout(() => setWarningMessage(null), 6000);
+    showToast(msg, "warning");
   }
 
   // Debounce search input
@@ -263,32 +258,6 @@ export default function CompaniesPage() {
         onRefresh={() => fetchCompanies(false)}
         isLoading={isLoading}
       />
-
-      {/* Success Notification Alert */}
-      {successMessage && (
-        <div className="mx-6 mt-3 flex items-center justify-between rounded-md bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 border border-emerald-200 shadow-xs animate-in fade-in">
-          <span>{successMessage}</span>
-          <button
-            onClick={() => setSuccessMessage(null)}
-            className="text-emerald-600 hover:text-emerald-900 font-bold ml-2"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* Warning Notification Alert */}
-      {warningMessage && (
-        <div className="mx-6 mt-3 flex items-center justify-between rounded-md bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800 border border-amber-200 shadow-xs animate-in fade-in">
-          <span>{warningMessage}</span>
-          <button
-            onClick={() => setWarningMessage(null)}
-            className="text-amber-600 hover:text-amber-900 font-bold ml-2"
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col overflow-y-auto min-h-0">

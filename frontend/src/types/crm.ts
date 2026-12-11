@@ -529,6 +529,25 @@ export interface DealItemSummary {
   created_at: string;
 }
 
+export interface ContactItemSummary {
+  id: string;
+  full_name: string;
+  email?: string | null;
+  job_title?: string | null;
+  stage?: string | null;
+  company_name?: string | null;
+  created_at: string;
+}
+
+export interface CompanyItemSummary {
+  id: string;
+  name: string;
+  industry?: string | null;
+  stage?: string | null;
+  website?: string | null;
+  created_at: string;
+}
+
 export interface UserEfficiencyReport {
   user: UserSummaryItem;
   period_start: string;
@@ -542,6 +561,8 @@ export interface UserEfficiencyReport {
   recent_tasks: TaskItemSummary[];
   recent_activities: ActivityItemSummary[];
   recent_deals: DealItemSummary[];
+  recent_contacts?: ContactItemSummary[];
+  recent_companies?: CompanyItemSummary[];
 }
 
 export interface ReportResponse {

@@ -706,20 +706,140 @@ export function BulkCreateModal({
         ]);
         const companyByName = new Map<string, string>();
         const companyByDomain = new Map<string, string>();
-        const hasCompanyColumn = fileParsedRows.some(
-          (row) => String(row.company || row.company_name || "").trim().length > 0
-        );
+        const getContactCompanyName = (row: Record<string, any>) =>
+          String(
+            resolveFieldByConfig(row, contactDefs, "company_id", row.company, row.company_name) || ""
+          ).trim();
+        const hasCompanyColumn = fileParsedRows.some((row) => getContactCompanyName(row).length > 0);
 
         if (hasCompanyColumn) {
           try {
-            const existing = await api.getCompanies({ limit: 100 });
-            for (const comp of existing.items || []) {
-              if (comp.name) companyByName.set(comp.name.trim().toLowerCase(), comp.id);
-              const dom = extractDomain(comp.website);
-              if (dom) companyByDomain.set(dom, comp.id);
+            let skip = 0;
+            while (true) {
+              const existing = await api.getCompanies({ skip, limit: 100 });
+              const items = existing.items || [];
+              for (const comp of items) {
+                if (comp.name) companyByName.set(comp.name.trim().toLowerCase(), comp.id);
+                const dom = extractDomain(comp.website);
+                if (dom) companyByDomain.set(dom, comp.id);
+              }
+              if (items.length < 100 || skip + items.length >= (existing.total || 0)) break;
+              skip += items.length;
             }
           } catch {
             // Continue without preloaded companies
+          }
+
+          // Deduplicate and batch-create new companies to avoid per-row rate limits in Docker
+          const pendingCompanies: Array<Record<string, any>> = [];
+          const queuedNames = new Set<string>();
+          const queuedDomains = new Set<string>();
+
+          for (const row of fileParsedRows) {
+            const rawCompany = getContactCompanyName(row);
+            if (!rawCompany) continue;
+
+            const nameKey = rawCompany.toLowerCase();
+            const rawWebsite = String(resolveFieldByConfig(row, contactDefs, "website") || "").trim();
+            const domKey = extractDomain(rawWebsite);
+            const alreadyKnown =
+              companyByName.has(nameKey) ||
+              (domKey ? companyByDomain.has(domKey) : false) ||
+              queuedNames.has(nameKey) ||
+              (domKey ? queuedDomains.has(domKey) : false);
+
+            if (alreadyKnown || !domKey || (!domKey.includes(".") && domKey !== "localhost")) {
+              continue;
+            }
+
+            const rawCompanyStage = firstNonEmpty(
+              row.stage,
+              row.lifecycle_stage,
+              resolveFieldByConfig(row, companyDefs, "stage")
+            );
+            const rawCompanyAddress = String(
+              firstNonEmpty(
+                row.office_address,
+                row.company_address,
+                resolveFieldByConfig(row, companyDefs, "address"),
+                row.address,
+                row.contact_address
+              ) || ""
+            ).trim();
+            const companyCustomFields = buildCustomFields(
+              [
+                ["company_type", resolveFieldByConfig(row, companyDefs, "company_type")],
+                ["linkedin", row.company_linkedin_link],
+                [
+                  "source_of_data",
+                  resolveFieldByConfig(row, companyDefs, "source_of_data", row.source),
+                ],
+                [
+                  "responsible",
+                  resolveFieldByConfig(row, companyDefs, "responsible", row.responsible_person),
+                ],
+                ["tags", resolveFieldByConfig(row, companyDefs, "tags")],
+                ["annual_revenue", resolveFieldByConfig(row, companyDefs, "annual_revenue")],
+                ["currency", resolveFieldByConfig(row, companyDefs, "currency")],
+                ["employees_count", resolveFieldByConfig(row, companyDefs, "employees_count")],
+              ],
+              extractCustomFieldValues(row, companyCustomDefs)
+            );
+            const rawCompanyEmail = firstNonEmpty(row.company_email);
+            const validCompanyEmail =
+              isNonEmptyCell(rawCompanyEmail) &&
+              /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(rawCompanyEmail).trim())
+                ? String(rawCompanyEmail).trim()
+                : undefined;
+            const rawCompanyPhone = firstNonEmpty(row.main_phone);
+            const rawIndustry = resolveFieldByConfig(row, companyDefs, "industry");
+
+            queuedNames.add(nameKey);
+            queuedDomains.add(domKey);
+            pendingCompanies.push({
+              name: rawCompany,
+              website: rawWebsite,
+              industry: isNonEmptyCell(rawIndustry) ? String(rawIndustry).trim() : undefined,
+              email: validCompanyEmail,
+              phone: isNonEmptyCell(rawCompanyPhone) ? String(rawCompanyPhone).trim() : undefined,
+              address: rawCompanyAddress || undefined,
+              stage: isNonEmptyCell(rawCompanyStage) ? String(rawCompanyStage).trim() : undefined,
+              custom_fields: companyCustomFields,
+            });
+          }
+
+          const registerCompany = (comp: { id: string; name?: string; website?: string | null }) => {
+            if (comp.name) companyByName.set(comp.name.trim().toLowerCase(), comp.id);
+            const d = extractDomain(comp.website);
+            if (d) companyByDomain.set(d, comp.id);
+          };
+
+          for (let i = 0; i < pendingCompanies.length; i += 50) {
+            const chunk = pendingCompanies.slice(i, i + 50);
+            try {
+              const createdBatch = await api.bulkCreateCompanies(chunk as any);
+              for (const comp of createdBatch.items || []) {
+                registerCompany(comp);
+              }
+            } catch {
+              // Fallback to per-item creation if a chunk contains a duplicate or invalid row
+              for (const item of chunk) {
+                try {
+                  const created = await api.createCompany(item as any);
+                  registerCompany(created);
+                } catch {
+                  const dom = extractDomain(item.website);
+                  if (dom) {
+                    try {
+                      const matches = await api.getCompanies({ search: dom, limit: 20 });
+                      for (const m of matches.items || []) registerCompany(m);
+                    } catch {
+                      // Leave unlinked if lookup fails
+                    }
+                  }
+                }
+              }
+            }
           }
         }
 
@@ -751,26 +871,10 @@ export function BulkCreateModal({
             row.lifecycle_stage,
             resolveFieldByConfig(row, contactDefs, "stage")
           );
-          const rawCompanyStage = firstNonEmpty(
-            row.stage,
-            row.lifecycle_stage,
-            resolveFieldByConfig(row, companyDefs, "stage")
-          );
-          const rawCompany = String(
-            resolveFieldByConfig(row, contactDefs, "company_id", row.company, row.company_name) || ""
-          ).trim();
+          const rawCompany = getContactCompanyName(row);
           const rawWebsite = String(resolveFieldByConfig(row, contactDefs, "website") || "").trim();
           const rawAddress = String(
             firstNonEmpty(row.contact_address, resolveFieldByConfig(row, contactDefs, "address")) || ""
-          ).trim();
-          const rawCompanyAddress = String(
-            firstNonEmpty(
-              row.office_address,
-              row.company_address,
-              resolveFieldByConfig(row, companyDefs, "address"),
-              row.address,
-              row.contact_address
-            ) || ""
           ).trim();
 
           let resolvedCompanyId: string | undefined = undefined;
@@ -780,49 +884,6 @@ export function BulkCreateModal({
             resolvedCompanyId =
               companyByName.get(nameKey) ||
               (domKey ? companyByDomain.get(domKey) : undefined);
-
-            if (!resolvedCompanyId && domKey && (domKey.includes(".") || domKey === "localhost")) {
-              try {
-                const companyCustomFields = buildCustomFields(
-                  [
-                    ["company_type", resolveFieldByConfig(row, companyDefs, "company_type")],
-                    ["linkedin", row.company_linkedin_link],
-                    [
-                      "source_of_data",
-                      resolveFieldByConfig(row, companyDefs, "source_of_data", row.source),
-                    ],
-                    [
-                      "responsible",
-                      resolveFieldByConfig(row, companyDefs, "responsible", row.responsible_person),
-                    ],
-                    ["tags", resolveFieldByConfig(row, companyDefs, "tags")],
-                    ["annual_revenue", resolveFieldByConfig(row, companyDefs, "annual_revenue")],
-                    ["currency", resolveFieldByConfig(row, companyDefs, "currency")],
-                    ["employees_count", resolveFieldByConfig(row, companyDefs, "employees_count")],
-                  ],
-                  extractCustomFieldValues(row, companyCustomDefs)
-                );
-                const rawCompanyEmail = firstNonEmpty(row.company_email);
-                const rawCompanyPhone = firstNonEmpty(row.main_phone);
-                const createdCompany = await api.createCompany({
-                  name: rawCompany,
-                  website: rawWebsite,
-                  industry: isNonEmptyCell(resolveFieldByConfig(row, companyDefs, "industry"))
-                    ? String(resolveFieldByConfig(row, companyDefs, "industry")).trim()
-                    : undefined,
-                  email: isNonEmptyCell(rawCompanyEmail) ? String(rawCompanyEmail).trim() : undefined,
-                  phone: isNonEmptyCell(rawCompanyPhone) ? String(rawCompanyPhone).trim() : undefined,
-                  address: rawCompanyAddress || undefined,
-                  stage: isNonEmptyCell(rawCompanyStage) ? String(rawCompanyStage).trim() : undefined,
-                  custom_fields: companyCustomFields,
-                });
-                resolvedCompanyId = createdCompany.id;
-                companyByName.set(nameKey, createdCompany.id);
-                companyByDomain.set(domKey, createdCompany.id);
-              } catch {
-                // If company creation fails (e.g. duplicate domain), leave company_id unset
-              }
-            }
           }
 
           const customFields = buildCustomFields(
@@ -1052,7 +1113,9 @@ export function BulkCreateModal({
         {error && (
           <div className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
             <AlertCircle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
-            <span>{error}</span>
+            <div className="max-h-48 overflow-y-auto whitespace-pre-line leading-relaxed flex-1">
+              {error}
+            </div>
           </div>
         )}
 

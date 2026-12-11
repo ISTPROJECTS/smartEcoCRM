@@ -83,6 +83,25 @@ class DealItemSummary(BaseModel):
     created_at: datetime
 
 
+class ContactItemSummary(BaseModel):
+    id: uuid.UUID
+    full_name: str
+    email: Optional[str] = None
+    job_title: Optional[str] = None
+    stage: Optional[str] = None
+    company_name: Optional[str] = None
+    created_at: datetime
+
+
+class CompanyItemSummary(BaseModel):
+    id: uuid.UUID
+    name: str
+    industry: Optional[str] = None
+    stage: Optional[str] = None
+    website: Optional[str] = None
+    created_at: datetime
+
+
 class UserEfficiencyReport(BaseModel):
     user: UserSummaryItem
     period_start: str
@@ -96,6 +115,8 @@ class UserEfficiencyReport(BaseModel):
     recent_tasks: List[TaskItemSummary] = []
     recent_activities: List[ActivityItemSummary] = []
     recent_deals: List[DealItemSummary] = []
+    recent_contacts: List[ContactItemSummary] = []
+    recent_companies: List[CompanyItemSummary] = []
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -118,13 +118,58 @@ export function ActivityForm({
   // Lookups data
   const [deals, setDeals] = useState<Deal[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [totalContactsCount, setTotalContactsCount] = useState(0);
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [totalCompaniesCount, setTotalCompaniesCount] = useState(0);
   const [users, setUsers] = useState<User[]>([]);
   const [loadingLookups, setLoadingLookups] = useState(false);
+  const companyAutoSelectedRef = React.useRef(false);
+  const contactSearchTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const companySearchTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Quick-Add Modal States
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
   const [isCompanyModalOpen, setIsCompanyModalOpen] = useState(false);
+
+  const ensureCompanyInList = React.useCallback(
+    (comp: Partial<Company> & { id: string; name: string }) => {
+      setCompanies((prev) =>
+        prev.some((c) => c.id === comp.id) ? prev : [...prev, comp as Company]
+      );
+    },
+    []
+  );
+
+  const selectCompanyForContact = React.useCallback(
+    (contact: Contact) => {
+      if (!contact.company_id) return;
+      const targetCompanyId = contact.company_id;
+      companyAutoSelectedRef.current = true;
+      setCompanyId(targetCompanyId);
+
+      const localMatch = companies.find((c) => c.id === targetCompanyId);
+      if (localMatch) return;
+
+      if (contact.company?.name) {
+        ensureCompanyInList({
+          id: contact.company.id || targetCompanyId,
+          name: contact.company.name,
+          industry: contact.company.industry,
+          phone: contact.company.phone,
+          email: contact.company.email,
+        });
+        return;
+      }
+
+      api
+        .getCompany(targetCompanyId)
+        .then((fetched) => {
+          if (fetched) ensureCompanyInList(fetched);
+        })
+        .catch(() => {});
+    },
+    [companies, ensureCompanyInList]
+  );
 
   // Bi-directional filtering between Company and Contact
   const filteredContacts = React.useMemo(() => {
@@ -145,10 +190,10 @@ export function ActivityForm({
     if (contactId && contacts.length > 0 && !companyId) {
       const match = contacts.find((c) => c.id === contactId);
       if (match && match.company_id) {
-        setCompanyId(match.company_id);
+        selectCompanyForContact(match);
       }
     }
-  }, [contactId, contacts, companyId]);
+  }, [contactId, contacts, companyId, selectCompanyForContact]);
 
   // Status & Validation
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
@@ -182,11 +227,21 @@ export function ActivityForm({
       }
       if (contactsRes.status === "fulfilled") {
         const val = contactsRes.value as any;
-        setContacts(Array.isArray(val) ? val : val.items || []);
+        const items: Contact[] = Array.isArray(val) ? val : val.items || [];
+        setTotalContactsCount(Array.isArray(val) ? items.length : val.total || items.length);
+        setContacts((prev) => {
+          const seen = new Set(items.map((c) => c.id));
+          return [...items, ...prev.filter((c) => !seen.has(c.id))];
+        });
       }
       if (companiesRes.status === "fulfilled") {
         const val = companiesRes.value as any;
-        setCompanies(Array.isArray(val) ? val : val.items || []);
+        const items: Company[] = Array.isArray(val) ? val : val.items || [];
+        setTotalCompaniesCount(Array.isArray(val) ? items.length : val.total || items.length);
+        setCompanies((prev) => {
+          const seen = new Set(items.map((c) => c.id));
+          return [...items, ...prev.filter((c) => !seen.has(c.id))];
+        });
       }
       if (usersRes.status === "fulfilled") {
         setUsers(usersRes.value);
@@ -225,6 +280,53 @@ export function ActivityForm({
     }
   }, [initialActivity]);
 
+  const handleContactSearch = React.useCallback(
+    (term: string) => {
+      if (contactSearchTimerRef.current) clearTimeout(contactSearchTimerRef.current);
+      const q = term.trim();
+      if (!q) return;
+      contactSearchTimerRef.current = setTimeout(async () => {
+        try {
+          const res = await api.getContacts({
+            search: q,
+            company_id: companyId && !companyAutoSelectedRef.current ? companyId : undefined,
+            limit: 100,
+          });
+          const items = res.items || [];
+          if (items.length > 0) {
+            setContacts((prev) => {
+              const seen = new Set(prev.map((c) => c.id));
+              return [...prev, ...items.filter((c) => !seen.has(c.id))];
+            });
+          }
+        } catch {
+          // Keep locally loaded contacts on transient search error
+        }
+      }, 250);
+    },
+    [companyId]
+  );
+
+  const handleCompanySearch = React.useCallback((term: string) => {
+    if (companySearchTimerRef.current) clearTimeout(companySearchTimerRef.current);
+    const q = term.trim();
+    if (!q) return;
+    companySearchTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await api.getCompanies({ search: q, limit: 100 });
+        const items = res.items || [];
+        if (items.length > 0) {
+          setCompanies((prev) => {
+            const seen = new Set(prev.map((c) => c.id));
+            return [...prev, ...items.filter((c) => !seen.has(c.id))];
+          });
+        }
+      } catch {
+        // Keep locally loaded companies on transient search error
+      }
+    }, 250);
+  }, []);
+
   // Initialize or reset form
   useEffect(() => {
     if (open) {
@@ -234,6 +336,23 @@ export function ActivityForm({
       setShowAddSectionInput(false);
 
       if (initialActivity) {
+        const initContact = (initialActivity as any).contact;
+        const initCompany = (initialActivity as any).company;
+        companyAutoSelectedRef.current = Boolean(
+          initialActivity.contact_id &&
+            initialActivity.company_id &&
+            (!initContact?.company_id || initContact.company_id === initialActivity.company_id)
+        );
+        if (initContact?.id) {
+          setContacts((prev) =>
+            prev.some((c) => c.id === initContact.id) ? prev : [initContact, ...prev]
+          );
+        }
+        if (initCompany?.id) {
+          setCompanies((prev) =>
+            prev.some((c) => c.id === initCompany.id) ? prev : [initCompany, ...prev]
+          );
+        }
         setType(initialActivity.type || "call");
         setSubject(initialActivity.subject || "");
         setNotes(initialActivity.notes || initialActivity.description || "");
@@ -251,6 +370,7 @@ export function ActivityForm({
         setUserId(initialActivity.user_id || "");
         setCustomFields(initialActivity.custom_fields || {});
       } else {
+        companyAutoSelectedRef.current = false;
         setType("call");
         setSubject("");
         setNotes("");
@@ -897,17 +1017,26 @@ export function ActivityForm({
                   options={filteredContacts.map((c) => ({
                     value: c.id,
                     label: c.full_name || `${c.first_name} ${c.last_name}`.trim(),
-                    sublabel: c.company_name || c.email || undefined,
+                    sublabel: c.company?.name || c.email || undefined,
                     icon: UserIcon,
                   }))}
                   value={contactId}
+                  onSearchChange={handleContactSearch}
+                  footerText={
+                    totalContactsCount > contacts.length
+                      ? `Showing ${contacts.length} of ${totalContactsCount} contacts — type to search all`
+                      : undefined
+                  }
                   onChange={(val) => {
                     setContactId(val);
                     if (val) {
                       const match = contacts.find((c) => c.id === val);
-                      if (match && match.company_id) {
-                        setCompanyId(match.company_id);
+                      if (match) {
+                        selectCompanyForContact(match);
                       }
+                    } else if (companyAutoSelectedRef.current) {
+                      setCompanyId("");
+                      companyAutoSelectedRef.current = false;
                     }
                   }}
                   disabled={loadingLookups}
@@ -951,7 +1080,14 @@ export function ActivityForm({
                     icon: Building2,
                   }))}
                   value={companyId}
+                  onSearchChange={handleCompanySearch}
+                  footerText={
+                    totalCompaniesCount > companies.length
+                      ? `Showing ${companies.length} of ${totalCompaniesCount} companies — type to search all`
+                      : undefined
+                  }
                   onChange={(val) => {
+                    companyAutoSelectedRef.current = false;
                     setCompanyId(val);
                     if (!val) {
                       if (contactId) {
@@ -1196,9 +1332,7 @@ export function ActivityForm({
         onSuccess={(newContact) => {
           setContacts((prev) => [newContact, ...prev.filter((c) => c.id !== newContact.id)]);
           setContactId(newContact.id);
-          if (newContact.company_id) {
-            setCompanyId(newContact.company_id);
-          }
+          selectCompanyForContact(newContact);
           setIsContactModalOpen(false);
         }}
       />
@@ -1209,6 +1343,7 @@ export function ActivityForm({
         open={isCompanyModalOpen}
         onOpenChange={setIsCompanyModalOpen}
         onSuccess={(newCompany) => {
+          companyAutoSelectedRef.current = false;
           setCompanies((prev) => [newCompany, ...prev.filter((c) => c.id !== newCompany.id)]);
           setCompanyId(newCompany.id);
           if (contactId) {

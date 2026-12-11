@@ -23,6 +23,8 @@ export interface SearchableSelectProps {
   icon?: React.ComponentType<{ className?: string }>;
   emptyText?: string;
   allowClear?: boolean;
+  onSearchChange?: (search: string) => void;
+  footerText?: string;
 }
 
 export function SearchableSelect({
@@ -37,6 +39,8 @@ export function SearchableSelect({
   icon: IconComponent,
   emptyText = "No results found",
   allowClear = true,
+  onSearchChange,
+  footerText,
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -77,11 +81,12 @@ export function SearchableSelect({
   useEffect(() => {
     if (isOpen) {
       setSearch("");
+      onSearchChange?.("");
       setTimeout(() => {
         searchInputRef.current?.focus();
       }, 50);
     }
-  }, [isOpen]);
+  }, [isOpen, onSearchChange]);
 
   // Handle Esc key
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -180,7 +185,11 @@ export function SearchableSelect({
                 ref={searchInputRef}
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearch(val);
+                  onSearchChange?.(val);
+                }}
                 placeholder={searchPlaceholder}
                 className="w-full h-8 pl-8 pr-3 text-xs rounded-md border border-slate-200 bg-white placeholder:text-slate-400 focus:outline-none focus:border-[#00AEEF] focus:ring-1 focus:ring-[#00AEEF]"
               />
@@ -237,6 +246,11 @@ export function SearchableSelect({
               })
             )}
           </div>
+          {footerText && (
+            <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-100 text-[10px] text-slate-500">
+              {footerText}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -4,11 +4,17 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { TaskForm } from "@/components/crm/task-form";
+import { TaskDetails } from "@/components/crm/task-details";
+import { DeleteTaskDialog } from "@/components/crm/delete-task-dialog";
 import { ActivityForm } from "@/components/crm/activity-form";
 import { DealForm } from "@/components/crm/deal-form";
+import { DealDetails } from "@/components/crm/deal-details";
+import { DeleteDealDialog } from "@/components/crm/delete-deal-dialog";
 import { LoadingState, ErrorState } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
 import {
   DashboardMetricsResponse,
+  Deal,
   Task,
   Activity,
   PipelineStage,
@@ -37,9 +43,14 @@ import {
   Building2,
   User as UserIcon,
   CircleDot,
+  Search,
+  X,
+  Loader2,
+  Eye,
 } from "lucide-react";
 
 export default function DashboardPage() {
+  const { showToast } = useToast();
   const [data, setData] = useState<DashboardMetricsResponse | null>(null);
   const [stages, setStages] = useState<PipelineStage[]>([]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -53,6 +64,27 @@ export default function DashboardPage() {
   const [taskFormOpen, setTaskFormOpen] = useState(false);
   const [activityFormOpen, setActivityFormOpen] = useState(false);
   const [dealFormOpen, setDealFormOpen] = useState(false);
+  const [viewingDeal, setViewingDeal] = useState<Deal | null>(null);
+  const [editingDeal, setEditingDeal] = useState<Deal | null>(null);
+  const [deletingDeal, setDeletingDeal] = useState<Deal | null>(null);
+  const [loadingDealId, setLoadingDealId] = useState<string | null>(null);
+  const [viewingTask, setViewingTask] = useState<Task | null>(null);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [deletingTask, setDeletingTask] = useState<Task | null>(null);
+  const [loadingTaskId, setLoadingTaskId] = useState<string | null>(null);
+  const [activityContext, setActivityContext] = useState<{
+    dealId?: string | null;
+    contactId?: string | null;
+    companyId?: string | null;
+  }>({});
+
+  // Active Deals & Tasks Search
+  const [dealSearch, setDealSearch] = useState("");
+  const [searchedDeals, setSearchedDeals] = useState<Deal[] | null>(null);
+  const [dealSearchLoading, setDealSearchLoading] = useState(false);
+  const [taskSearch, setTaskSearch] = useState("");
+  const [searchedTasks, setSearchedTasks] = useState<Task[] | null>(null);
+  const [taskSearchLoading, setTaskSearchLoading] = useState(false);
 
   const fetchMetrics = useCallback(async () => {
     setLoading(true);
@@ -77,13 +109,121 @@ export default function DashboardPage() {
     fetchMetrics();
   }, [fetchMetrics]);
 
+  const runDealSearch = useCallback(async (query: string) => {
+    const q = query.trim();
+    if (!q) {
+      setSearchedDeals(null);
+      setDealSearchLoading(false);
+      return;
+    }
+    setDealSearchLoading(true);
+    try {
+      const res = await api.getDeals({ search: q, limit: 12 });
+      setSearchedDeals(res.items || []);
+    } catch {
+      setSearchedDeals([]);
+    } finally {
+      setDealSearchLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const q = dealSearch.trim();
+    if (!q) {
+      setSearchedDeals(null);
+      setDealSearchLoading(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      runDealSearch(q);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [dealSearch, runDealSearch]);
+
+  async function handleOpenDealDetails(dealId: string) {
+    const preloaded = searchedDeals?.find((d) => d.id === dealId);
+    if (preloaded) {
+      setViewingDeal(preloaded);
+      return;
+    }
+    setLoadingDealId(dealId);
+    try {
+      const fullDeal = await api.getDeal(dealId);
+      setViewingDeal(fullDeal);
+    } catch (err) {
+      console.error("Failed to load deal details", err);
+    } finally {
+      setLoadingDealId(null);
+    }
+  }
+
+  const runTaskSearch = useCallback(async (query: string) => {
+    const q = query.trim();
+    if (!q) {
+      setSearchedTasks(null);
+      setTaskSearchLoading(false);
+      return;
+    }
+    setTaskSearchLoading(true);
+    try {
+      const res = await api.getTasks({ search: q, limit: 15 });
+      setSearchedTasks(res.items || []);
+    } catch {
+      setSearchedTasks([]);
+    } finally {
+      setTaskSearchLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const q = taskSearch.trim();
+    if (!q) {
+      setSearchedTasks(null);
+      setTaskSearchLoading(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      runTaskSearch(q);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [taskSearch, runTaskSearch]);
+
+  async function handleOpenTaskDetails(taskId: string) {
+    const preloaded = searchedTasks?.find((t) => t.id === taskId);
+    if (preloaded) {
+      setViewingTask(preloaded);
+      return;
+    }
+    setLoadingTaskId(taskId);
+    try {
+      const fullTask = await api.getTask(taskId);
+      setViewingTask(fullTask);
+    } catch (err) {
+      console.error("Failed to load task details", err);
+    } finally {
+      setLoadingTaskId(null);
+    }
+  }
+
   async function handleToggleTask(task: Task) {
     const newStatus = task.status === "completed" ? "pending" : "completed";
     try {
-      await api.updateTask(task.id, { status: newStatus });
+      const updated = await api.updateTask(task.id, { status: newStatus });
+      if (viewingTask?.id === updated.id) {
+        setViewingTask(updated);
+      }
       fetchMetrics();
-    } catch (err) {
-      console.error("Failed to toggle task status", err);
+      if (taskSearch.trim()) {
+        runTaskSearch(taskSearch);
+      }
+      showToast(
+        newStatus === "completed"
+          ? `Task "${task.title}" marked as completed!`
+          : `Task "${task.title}" reopened.`,
+        "success"
+      );
+    } catch (err: any) {
+      showToast(err?.message || "Failed to update task status.", "error");
     }
   }
 
@@ -160,6 +300,31 @@ export default function DashboardPage() {
   };
 
   const taskCompletionRate = tm.total > 0 ? Math.round((tm.completed / tm.total) * 100) : 0;
+
+  const displayedDeals =
+    searchedDeals !== null
+      ? searchedDeals.map((d) => ({
+          id: d.id,
+          title: d.title,
+          amount: d.amount,
+          currency: d.currency,
+          stageName: d.stage?.name || "Stage",
+          stageColor: d.stage?.color || "#00AEEF",
+          accountLabel:
+            d.company?.name ||
+            (d.contact ? `${d.contact.first_name} ${d.contact.last_name}`.trim() : null),
+          createdAt: d.created_at,
+        }))
+      : (data?.recent_deals || []).map((d) => ({
+          id: d.id,
+          title: d.title,
+          amount: d.amount,
+          currency: d.currency,
+          stageName: d.stage_name || "Stage",
+          stageColor: d.stage_color || "#00AEEF",
+          accountLabel: d.company_name || d.contact_name || null,
+          createdAt: d.created_at,
+        }));
 
   return (
     <div className="flex flex-col h-full overflow-y-auto bg-slate-50/70 p-4 md:p-6 space-y-6">
@@ -439,9 +604,9 @@ export default function DashboardPage() {
 
       {/* Commercial Deals Opportunities Section */}
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
-            <div className="h-7 w-7 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center">
+            <div className="h-7 w-7 rounded-lg bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
               <Briefcase className="h-4 w-4" />
             </div>
             <div>
@@ -449,17 +614,46 @@ export default function DashboardPage() {
                 Active Deals & Opportunities
               </h2>
               <p className="text-[11px] text-slate-400">
-                Recent deals moving through commercial pipeline stages
+                {searchedDeals !== null
+                  ? `Showing ${displayedDeals.length} search match${displayedDeals.length === 1 ? "" : "es"} — click any deal to view details`
+                  : "Recent deals moving through commercial pipeline stages — click any deal to view details"}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={dealSearch}
+                onChange={(e) => setDealSearch(e.target.value)}
+                placeholder="Search deals, company, contact..."
+                className="w-full h-8 pl-8 pr-7 text-xs rounded-md border border-slate-200 bg-slate-50/60 text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#00AEEF] focus:ring-1 focus:ring-[#00AEEF]"
+              />
+              {dealSearchLoading ? (
+                <Loader2 className="absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#00AEEF] animate-spin" />
+              ) : (
+                dealSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setDealSearch("")}
+                    title="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )
+              )}
+            </div>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setDealFormOpen(true)}
-              className="h-7 text-xs text-emerald-700 border-emerald-200 hover:bg-emerald-50 gap-1"
+              onClick={() => {
+                setEditingDeal(null);
+                setDealFormOpen(true);
+              }}
+              className="h-8 text-xs text-emerald-700 border-emerald-200 hover:bg-emerald-50 gap-1"
             >
               <PlusCircle className="h-3 w-3" />
               <span>Add Deal</span>
@@ -474,26 +668,35 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {data?.recent_deals && data.recent_deals.length > 0 ? (
+        {displayedDeals.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {data.recent_deals.map((deal) => (
+            {displayedDeals.map((deal) => (
               <div
                 key={deal.id}
-                className="p-3.5 rounded-lg border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-[#00AEEF] hover:shadow-xs transition-all flex flex-col justify-between space-y-3"
+                role="button"
+                tabIndex={0}
+                onClick={() => handleOpenDealDetails(deal.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleOpenDealDetails(deal.id);
+                  }
+                }}
+                className="group p-3.5 rounded-lg border border-slate-200/80 bg-slate-50/40 hover:bg-white hover:border-[#00AEEF] hover:shadow-xs transition-all flex flex-col justify-between space-y-3 cursor-pointer"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <span
-                      className="font-semibold text-slate-900 text-xs block truncate flex-1"
+                      className="font-semibold text-slate-900 group-hover:text-[#00AEEF] text-xs block truncate flex-1 transition-colors"
                       title={deal.title}
                     >
                       {deal.title}
                     </span>
                     <span
                       className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full text-white"
-                      style={{ backgroundColor: deal.stage_color || "#00AEEF" }}
+                      style={{ backgroundColor: deal.stageColor }}
                     >
-                      {deal.stage_name || "Stage"}
+                      {deal.stageName}
                     </span>
                   </div>
 
@@ -503,18 +706,42 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-200/60 text-slate-500">
-                  <div className="flex items-center gap-1 truncate max-w-[170px]" title={deal.company_name || deal.contact_name || "Unassigned account"}>
+                  <div className="flex items-center gap-1 truncate max-w-[155px]" title={deal.accountLabel || "Unassigned account"}>
                     <Building2 className="h-3 w-3 text-slate-400 shrink-0" />
                     <span className="truncate">
-                      {deal.company_name || deal.contact_name || "No linked account"}
+                      {deal.accountLabel || "No linked account"}
                     </span>
                   </div>
-                  <span className="text-[10px] text-slate-400 shrink-0">
-                    {formatDate(deal.created_at)}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {loadingDealId === deal.id ? (
+                      <Loader2 className="h-3 w-3 animate-spin text-[#00AEEF]" />
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#00AEEF] opacity-80 group-hover:opacity-100">
+                        <Eye className="h-3 w-3" />
+                        <span>View</span>
+                      </span>
+                    )}
+                    <span className="text-[10px] text-slate-400">
+                      • {formatDate(deal.createdAt)}
+                    </span>
+                  </div>
                 </div>
               </div>
             ))}
+          </div>
+        ) : searchedDeals !== null ? (
+          <div className="p-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg space-y-2">
+            <Search className="h-7 w-7 text-slate-300 mx-auto" />
+            <p className="font-medium text-slate-600">
+              No deals match &ldquo;{dealSearch.trim()}&rdquo;
+            </p>
+            <button
+              type="button"
+              onClick={() => setDealSearch("")}
+              className="text-xs font-semibold text-[#00AEEF] hover:underline cursor-pointer"
+            >
+              Clear search
+            </button>
           </div>
         ) : (
           <div className="p-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg space-y-2">
@@ -526,7 +753,10 @@ export default function DashboardPage() {
             <Button
               variant="bitrix"
               size="sm"
-              onClick={() => setDealFormOpen(true)}
+              onClick={() => {
+                setEditingDeal(null);
+                setDealFormOpen(true);
+              }}
               className="mt-2 text-xs"
             >
               + Create Deal
@@ -549,7 +779,9 @@ export default function DashboardPage() {
                   Tasks & Action Items
                 </h2>
                 <p className="text-[11px] text-slate-400">
-                  Pending and upcoming to-dos
+                  {searchedTasks !== null
+                    ? `Showing ${searchedTasks.length} search match${searchedTasks.length === 1 ? "" : "es"} — click any task to view`
+                    : "Pending and upcoming to-dos — click any task to view"}
                 </p>
               </div>
             </div>
@@ -558,7 +790,10 @@ export default function DashboardPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setTaskFormOpen(true)}
+                onClick={() => {
+                  setEditingTask(null);
+                  setTaskFormOpen(true);
+                }}
                 className="h-7 text-xs text-sky-700 border-sky-200 hover:bg-sky-50 gap-1"
               >
                 <PlusCircle className="h-3 w-3" />
@@ -574,98 +809,167 @@ export default function DashboardPage() {
             </div>
           </div>
 
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+            <input
+              type="text"
+              value={taskSearch}
+              onChange={(e) => setTaskSearch(e.target.value)}
+              placeholder="Search tasks by title, notes, deal, company, or contact..."
+              className="w-full h-8 pl-8 pr-7 text-xs rounded-md border border-slate-200 bg-slate-50/60 text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#00AEEF] focus:ring-1 focus:ring-[#00AEEF]"
+            />
+            {taskSearchLoading ? (
+              <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#00AEEF] animate-spin" />
+            ) : (
+              taskSearch && (
+                <button
+                  type="button"
+                  onClick={() => setTaskSearch("")}
+                  title="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )
+            )}
+          </div>
+
           <div className="flex-1 space-y-2 overflow-y-auto max-h-96">
-            {data?.follow_ups_due_soon && data.follow_ups_due_soon.length > 0 ? (
-              <div className="divide-y divide-slate-100">
-                {data.follow_ups_due_soon.map((task) => {
-                  const isDone = task.status === "completed";
-                  const overdue =
-                    task.due_date && !isDone && new Date(task.due_date).getTime() < Date.now();
-                  return (
-                    <div
-                      key={task.id}
-                      className="py-2.5 flex items-start justify-between gap-3 text-xs hover:bg-slate-50/60 px-1.5 rounded transition-colors"
-                    >
-                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleTask(task)}
-                          className={cn(
-                            "mt-0.5 h-4 w-4 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer",
-                            isDone
-                              ? "bg-emerald-600 border-emerald-600 text-white"
-                              : "border-slate-300 hover:border-[#00AEEF] bg-white"
-                          )}
-                          title={isDone ? "Mark as pending" : "Mark as completed"}
+            {(() => {
+              const displayedTasks =
+                searchedTasks !== null ? searchedTasks : data?.follow_ups_due_soon || [];
+              if (displayedTasks.length > 0) {
+                return (
+                  <div className="divide-y divide-slate-100">
+                    {displayedTasks.map((task) => {
+                      const isDone = task.status === "completed";
+                      const overdue =
+                        task.due_date && !isDone && new Date(task.due_date).getTime() < Date.now();
+                      return (
+                        <div
+                          key={task.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => handleOpenTaskDetails(task.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              handleOpenTaskDetails(task.id);
+                            }
+                          }}
+                          className="group py-2.5 flex items-start justify-between gap-3 text-xs hover:bg-slate-50/80 px-1.5 rounded transition-colors cursor-pointer"
                         >
-                          {isDone && <Check className="h-3 w-3 stroke-[3]" />}
-                        </button>
-                        <div className="min-w-0 flex-1">
-                          <span
-                            className={cn(
-                              "font-semibold block truncate",
-                              isDone ? "line-through text-slate-400" : "text-slate-800"
-                            )}
-                          >
-                            {task.title}
-                          </span>
-                          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 mt-0.5">
-                            {task.due_date ? (
+                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleTask(task);
+                              }}
+                              className={cn(
+                                "mt-0.5 h-4 w-4 shrink-0 rounded border flex items-center justify-center transition-colors cursor-pointer",
+                                isDone
+                                  ? "bg-emerald-600 border-emerald-600 text-white"
+                                  : "border-slate-300 hover:border-[#00AEEF] bg-white"
+                              )}
+                              title={isDone ? "Mark as pending" : "Mark as completed"}
+                            >
+                              {isDone && <Check className="h-3 w-3 stroke-[3]" />}
+                            </button>
+                            <div className="min-w-0 flex-1">
                               <span
                                 className={cn(
-                                  "font-medium flex items-center gap-1",
-                                  overdue ? "text-red-600 font-semibold" : "text-slate-500"
+                                  "font-semibold block truncate group-hover:text-[#00AEEF] transition-colors",
+                                  isDone ? "line-through text-slate-400" : "text-slate-800"
                                 )}
                               >
-                                {overdue && <AlertTriangle className="h-3 w-3 text-red-500 shrink-0" />}
-                                Due: {formatDate(task.due_date)}
+                                {task.title}
                               </span>
+                              <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                                {task.due_date ? (
+                                  <span
+                                    className={cn(
+                                      "font-medium flex items-center gap-1",
+                                      overdue ? "text-red-600 font-semibold" : "text-slate-500"
+                                    )}
+                                  >
+                                    {overdue && <AlertTriangle className="h-3 w-3 text-red-500 shrink-0" />}
+                                    Due: {formatDate(task.due_date)}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">No due date</span>
+                                )}
+                                {task.deal && (
+                                  <span className="text-slate-500 truncate max-w-[140px]">
+                                    • Deal: {task.deal.title}
+                                  </span>
+                                )}
+                                {task.company && (
+                                  <span className="text-slate-500 truncate max-w-[140px]">
+                                    • {task.company.name}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {loadingTaskId === task.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin text-[#00AEEF]" />
                             ) : (
-                              <span className="text-slate-400">No due date</span>
-                            )}
-                            {task.deal && (
-                              <span className="text-slate-500 truncate max-w-[140px]">
-                                • Deal: {task.deal.title}
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#00AEEF] opacity-0 group-hover:opacity-100 transition-opacity">
+                                <Eye className="h-3 w-3" />
+                                <span>View</span>
                               </span>
                             )}
-                            {task.company && (
-                              <span className="text-slate-500 truncate max-w-[140px]">
-                                • {task.company.name}
-                              </span>
-                            )}
+                            <span
+                              className={cn(
+                                "text-[10px] font-semibold px-2 py-0.5 rounded capitalize",
+                                task.priority === "urgent"
+                                  ? "bg-red-100 text-red-800"
+                                  : task.priority === "high"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : task.priority === "medium"
+                                  ? "bg-sky-100 text-sky-800"
+                                  : "bg-slate-100 text-slate-600"
+                              )}
+                            >
+                              {task.priority || "Normal"}
+                            </span>
                           </div>
                         </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span
-                          className={cn(
-                            "text-[10px] font-semibold px-2 py-0.5 rounded capitalize",
-                            task.priority === "urgent"
-                              ? "bg-red-100 text-red-800"
-                              : task.priority === "high"
-                              ? "bg-amber-100 text-amber-800"
-                              : task.priority === "medium"
-                              ? "bg-sky-100 text-sky-800"
-                              : "bg-slate-100 text-slate-600"
-                          )}
-                        >
-                          {task.priority || "Normal"}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="p-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">
-                <CheckCircle2 className="h-8 w-8 text-emerald-400 mx-auto mb-1.5" />
-                <p className="font-semibold text-slate-700">All tasks completed!</p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  No pending action items right now.
-                </p>
-              </div>
-            )}
+                      );
+                    })}
+                  </div>
+                );
+              }
+              if (searchedTasks !== null) {
+                return (
+                  <div className="p-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg space-y-2">
+                    <Search className="h-7 w-7 text-slate-300 mx-auto" />
+                    <p className="font-semibold text-slate-600">
+                      No tasks match &ldquo;{taskSearch.trim()}&rdquo;
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setTaskSearch("")}
+                      className="text-xs font-semibold text-[#00AEEF] hover:underline cursor-pointer"
+                    >
+                      Clear search
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <div className="p-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">
+                  <CheckCircle2 className="h-8 w-8 text-emerald-400 mx-auto mb-1.5" />
+                  <p className="font-semibold text-slate-700">All tasks completed!</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    No pending action items right now.
+                  </p>
+                </div>
+              );
+            })()}
           </div>
         </div>
 
@@ -840,31 +1144,151 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Task Creation Modal */}
+      {/* Task Creation / Edit Modal */}
       <TaskForm
         open={taskFormOpen}
-        onOpenChange={setTaskFormOpen}
-        onSuccess={() => {
+        onOpenChange={(open) => {
+          setTaskFormOpen(open);
+          if (!open) setEditingTask(null);
+        }}
+        initialTask={editingTask}
+        onSuccess={(savedTask) => {
           fetchMetrics();
+          if (viewingTask?.id === savedTask.id) {
+            setViewingTask(savedTask);
+          }
+          if (taskSearch.trim()) {
+            runTaskSearch(taskSearch);
+          }
+          showToast(
+            editingTask
+              ? `Task "${savedTask.title}" updated successfully.`
+              : `Task "${savedTask.title}" created successfully.`,
+            "success"
+          );
+          setEditingTask(null);
+        }}
+      />
+
+      {/* Task Details Modal */}
+      <TaskDetails
+        task={viewingTask}
+        open={Boolean(viewingTask)}
+        onOpenChange={(open) => {
+          if (!open) setViewingTask(null);
+        }}
+        onEdit={(task) => {
+          setViewingTask(null);
+          setEditingTask(task);
+          setTaskFormOpen(true);
+        }}
+        onDelete={(task) => {
+          setDeletingTask(task);
+        }}
+        onToggleStatus={handleToggleTask}
+        onRecordActivity={(task) => {
+          setViewingTask(null);
+          setActivityContext({
+            dealId: task.deal_id,
+            contactId: task.contact_id,
+            companyId: task.company_id,
+          });
+          setActivityFormOpen(true);
+        }}
+      />
+
+      {/* Delete Task Confirmation */}
+      <DeleteTaskDialog
+        task={deletingTask}
+        open={Boolean(deletingTask)}
+        onOpenChange={(open) => {
+          if (!open) setDeletingTask(null);
+        }}
+        onSuccess={(taskId) => {
+          if (viewingTask?.id === taskId) setViewingTask(null);
+          fetchMetrics();
+          if (taskSearch.trim()) {
+            runTaskSearch(taskSearch);
+          }
+          showToast("Task deleted successfully.", "success");
         }}
       />
 
       {/* Activity Creation Modal */}
       <ActivityForm
         open={activityFormOpen}
-        onOpenChange={setActivityFormOpen}
-        onSuccess={() => {
+        onOpenChange={(open) => {
+          setActivityFormOpen(open);
+          if (!open) setActivityContext({});
+        }}
+        defaultDealId={activityContext.dealId}
+        defaultContactId={activityContext.contactId}
+        defaultCompanyId={activityContext.companyId}
+        onSuccess={(savedActivity) => {
           fetchMetrics();
+          setActivityContext({});
+          showToast(`Activity "${savedActivity.subject}" recorded successfully.`, "success");
         }}
       />
 
-      {/* Deal Creation Modal */}
+      {/* Deal Creation / Edit Modal */}
       <DealForm
         open={dealFormOpen}
-        onOpenChange={setDealFormOpen}
+        onOpenChange={(open) => {
+          setDealFormOpen(open);
+          if (!open) setEditingDeal(null);
+        }}
         stages={stages}
-        onSuccess={() => {
+        initialDeal={editingDeal}
+        onSuccess={(savedDeal) => {
           fetchMetrics();
+          if (viewingDeal?.id === savedDeal.id) {
+            setViewingDeal(savedDeal);
+          }
+          if (dealSearch.trim()) {
+            runDealSearch(dealSearch);
+          }
+          showToast(
+            editingDeal
+              ? `Deal "${savedDeal.title}" updated successfully.`
+              : `Deal "${savedDeal.title}" created successfully.`,
+            "success"
+          );
+          setEditingDeal(null);
+        }}
+      />
+
+      {/* Deal Details Modal */}
+      <DealDetails
+        deal={viewingDeal}
+        open={Boolean(viewingDeal)}
+        onOpenChange={(open) => {
+          if (!open) setViewingDeal(null);
+        }}
+        onEdit={(deal) => {
+          setViewingDeal(null);
+          setEditingDeal(deal);
+          setDealFormOpen(true);
+        }}
+        onDelete={(deal) => {
+          setDeletingDeal(deal);
+        }}
+      />
+
+      {/* Delete Deal Confirmation */}
+      <DeleteDealDialog
+        deal={deletingDeal}
+        open={Boolean(deletingDeal)}
+        onOpenChange={(open) => {
+          if (!open) setDeletingDeal(null);
+        }}
+        onDeleted={(dealId) => {
+          if (viewingDeal?.id === dealId) setViewingDeal(null);
+          fetchMetrics();
+          if (dealSearch.trim()) {
+            runDealSearch(dealSearch);
+          }
+          showToast("Deal deleted successfully.", "success");
         }}
       />
     </div>

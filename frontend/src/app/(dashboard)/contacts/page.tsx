@@ -7,6 +7,7 @@ import { ContactSidePanel } from "@/components/crm/contact-side-panel";
 import { DeleteContactDialog } from "@/components/crm/delete-contact-dialog";
 import { BulkCreateModal } from "@/components/crm/bulk-create-modal";
 import { LoadingState, EmptyState, ErrorState } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
 import { Contact, Company, User } from "@/types/crm";
 import { api } from "@/lib/api-client";
 
@@ -64,12 +65,10 @@ export default function ContactsPage() {
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [deletingContact, setDeletingContact] = useState<Contact | null>(null);
 
-  // Success Notification Banner
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const { showToast } = useToast();
 
   function triggerSuccess(msg: string) {
-    setSuccessMessage(msg);
-    setTimeout(() => setSuccessMessage(null), 4000);
+    showToast(msg, "success");
   }
 
   // Debounce search input
@@ -261,19 +260,6 @@ export default function ContactsPage() {
         onRefresh={() => fetchContacts(false)}
         isLoading={isLoading}
       />
-
-      {/* Success Notification Alert */}
-      {successMessage && (
-        <div className="mx-6 mt-3 flex items-center justify-between rounded-md bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 border border-emerald-200 shadow-xs animate-in fade-in">
-          <span>{successMessage}</span>
-          <button
-            onClick={() => setSuccessMessage(null)}
-            className="text-emerald-600 hover:text-emerald-900 font-bold ml-2"
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col overflow-y-auto min-h-0">

@@ -22,6 +22,7 @@ import {
 import { api } from "@/lib/api-client";
 import { User } from "@/types/crm";
 import { Badge } from "@/components/ui/badge";
+import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 
 export default function AdminUsersPage() {
@@ -31,9 +32,9 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [userToDelete, setUserToDelete] = useState<User | null>(null);
   const [deletingUser, setDeletingUser] = useState(false);
 
@@ -81,10 +82,9 @@ export default function AdminUsersPage() {
       setUsers((prev) =>
         prev.map((u) => (u.id === targetUser.id ? { ...u, is_active: nextStatus } : u))
       );
-      setSuccessMsg(`User status updated to ${nextStatus ? "Active" : "Inactive"}`);
-      setTimeout(() => setSuccessMsg(null), 3000);
+      showToast(`User status updated to ${nextStatus ? "Active" : "Inactive"}`, "success");
     } catch (err: any) {
-      alert(err?.message || "Failed to update user status");
+      showToast(err?.message || "Failed to update user status", "error");
     }
   };
 
@@ -98,10 +98,9 @@ export default function AdminUsersPage() {
       setUsers((prev) =>
         prev.map((u) => (u.id === targetUser.id ? { ...u, role: newRole } : u))
       );
-      setSuccessMsg(`Role for "${targetUser.full_name}" successfully updated to ${newRole === "admin" ? "Admin" : "Agent"}.`);
-      setTimeout(() => setSuccessMsg(null), 3500);
+      showToast(`Role for "${targetUser.full_name}" successfully updated to ${newRole === "admin" ? "Admin" : newRole === "manager" ? "Manager" : "Agent"}.`, "success");
     } catch (err: any) {
-      alert(err?.message || "Failed to update user role");
+      showToast(err?.message || "Failed to update user role", "error");
     }
   };
 
@@ -116,11 +115,10 @@ export default function AdminUsersPage() {
       setDeletingUser(true);
       await api.deleteCompanyUser(userToDelete.id);
       setUsers((prev) => prev.filter((u) => u.id !== userToDelete.id));
-      setSuccessMsg(`User "${userToDelete.full_name}" was successfully removed from your company workspace.`);
-      setTimeout(() => setSuccessMsg(null), 4000);
+      showToast(`User "${userToDelete.full_name}" was successfully removed from your company workspace.`, "success");
       setUserToDelete(null);
     } catch (err: any) {
-      alert(err?.message || "Failed to remove user from company.");
+      showToast(err?.message || "Failed to remove user from company.", "error");
     } finally {
       setDeletingUser(false);
     }
@@ -168,10 +166,9 @@ export default function AdminUsersPage() {
         setIsModalOpen(false);
         setEditingUser(null);
         setFormData({ full_name: "", email: "", password: "", role: "agent" });
-        setSuccessMsg(`User "${updated.full_name}" details updated successfully!`);
-        setTimeout(() => setSuccessMsg(null), 4000);
+        showToast(`User "${updated.full_name}" details updated successfully!`, "success");
       } catch (err: any) {
-        alert(err?.message || "Failed to update team member");
+        showToast(err?.message || "Failed to update team member", "error");
       } finally {
         setSubmitting(false);
       }
@@ -193,11 +190,10 @@ export default function AdminUsersPage() {
       });
       setIsModalOpen(false);
       setFormData({ full_name: "", email: "", password: "", role: "agent" });
-      setSuccessMsg("Team member successfully created and added to your company!");
-      setTimeout(() => setSuccessMsg(null), 4000);
+      showToast("Team member successfully created and added to your company!", "success");
       await loadData();
     } catch (err: any) {
-      alert(err?.message || "Failed to create team member");
+      showToast(err?.message || "Failed to create team member", "error");
     } finally {
       setSubmitting(false);
     }
@@ -269,7 +265,7 @@ export default function AdminUsersPage() {
   };
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className="w-full p-4 md:p-6 space-y-5">
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
         <div>
@@ -297,13 +293,6 @@ export default function AdminUsersPage() {
           <span>Add Team Member</span>
         </button>
       </div>
-
-      {successMsg && (
-        <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center gap-2">
-          <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-          <span>{successMsg}</span>
-        </div>
-      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -460,11 +449,10 @@ export default function AdminUsersPage() {
                               </button>
                               <button
                                 onClick={() => handleToggleStatus(u)}
-                                className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors border cursor-pointer ${
-                                  isActive
+                                className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors border cursor-pointer ${isActive
                                     ? "border-amber-200 text-amber-700 hover:bg-amber-50"
                                     : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-                                }`}
+                                  }`}
                               >
                                 {isActive ? "Deactivate" : "Activate"}
                               </button>

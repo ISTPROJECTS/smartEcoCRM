@@ -78,9 +78,14 @@ export function DealForm({
   // Real Lookup Lists
   const [stagesList, setStagesList] = useState<PipelineStage[]>(stages || []);
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [totalContactsCount, setTotalContactsCount] = useState(0);
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [totalCompaniesCount, setTotalCompaniesCount] = useState(0);
   const [users, setUsers] = useState<User[]>([]);
   const [lookupsLoading, setLookupsLoading] = useState(false);
+  const companyAutoSelectedRef = React.useRef(false);
+  const contactSearchTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const companySearchTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Sync stagesList when stages prop updates
   useEffect(() => {
@@ -110,6 +115,23 @@ export function DealForm({
       const defaultStageId = stages[0]?.id || stagesList[0]?.id || "";
 
       if (initialDeal) {
+        const initContact = (initialDeal as any).contact;
+        const initCompany = (initialDeal as any).company;
+        companyAutoSelectedRef.current = Boolean(
+          initialDeal.contact_id &&
+            initialDeal.company_id &&
+            (!initContact?.company_id || initContact.company_id === initialDeal.company_id)
+        );
+        if (initContact?.id) {
+          setContacts((prev) =>
+            prev.some((c) => c.id === initContact.id) ? prev : [initContact, ...prev]
+          );
+        }
+        if (initCompany?.id) {
+          setCompanies((prev) =>
+            prev.some((c) => c.id === initCompany.id) ? prev : [initCompany, ...prev]
+          );
+        }
         setTitle(initialDeal.title || "");
         setStageId(initialDeal.stage_id || defaultStageId);
         setAmount(String(initialDeal.amount || "0.00"));
@@ -130,6 +152,7 @@ export function DealForm({
         setDescription(initialDeal.description || "");
         setCustomFields(initialDeal.custom_fields || {});
       } else {
+        companyAutoSelectedRef.current = false;
         setTitle("");
         setStageId(defaultStageId);
         setAmount("0.00");
@@ -148,6 +171,48 @@ export function DealForm({
     }
   }, [open, initialDeal, stages, defaultContactId, defaultCompanyId]);
 
+  const ensureCompanyInList = React.useCallback((comp: Partial<Company> & { id: string; name: string }) => {
+    setCompanies((prev) => (prev.some((c) => c.id === comp.id) ? prev : [...prev, comp as Company]));
+  }, []);
+
+  const selectCompanyForContact = React.useCallback(
+    (contact: Contact) => {
+      if (!contact.company_id) return;
+      const targetCompanyId = contact.company_id;
+      companyAutoSelectedRef.current = true;
+      setCompanyId(targetCompanyId);
+
+      const localMatch = companies.find((c) => c.id === targetCompanyId);
+      if (localMatch) {
+        setCompanyNameInput(localMatch.name);
+        return;
+      }
+
+      if (contact.company?.name) {
+        setCompanyNameInput(contact.company.name);
+        ensureCompanyInList({
+          id: contact.company.id || targetCompanyId,
+          name: contact.company.name,
+          industry: contact.company.industry,
+          phone: contact.company.phone,
+          email: contact.company.email,
+        });
+        return;
+      }
+
+      api
+        .getCompany(targetCompanyId)
+        .then((fetched) => {
+          if (fetched) {
+            setCompanyNameInput(fetched.name);
+            ensureCompanyInList(fetched);
+          }
+        })
+        .catch(() => {});
+    },
+    [companies, ensureCompanyInList]
+  );
+
   useEffect(() => {
     if (companyId && companies.length > 0) {
       const match = companies.find((c) => c.id === companyId);
@@ -165,15 +230,11 @@ export function DealForm({
           setContactNameInput(match.full_name || `${match.first_name} ${match.last_name}`.trim());
         }
         if (match.company_id && !companyId) {
-          setCompanyId(match.company_id);
-          const comp = companies.find((c) => c.id === match.company_id);
-          if (comp && !companyNameInput) {
-            setCompanyNameInput(comp.name);
-          }
+          selectCompanyForContact(match);
         }
       }
     }
-  }, [contactId, contacts, contactNameInput, companyId, companies, companyNameInput]);
+  }, [contactId, contacts, contactNameInput, companyId, selectCompanyForContact]);
 
   // Bi-directional filtering between Company and Contact
   const filteredContacts = React.useMemo(() => {
@@ -211,11 +272,21 @@ export function DealForm({
 
       if (fetchedContacts.status === "fulfilled") {
         const val = fetchedContacts.value as any;
-        setContacts(Array.isArray(val) ? val : (val.items || []));
+        const items: Contact[] = Array.isArray(val) ? val : val.items || [];
+        setTotalContactsCount(Array.isArray(val) ? items.length : val.total || items.length);
+        setContacts((prev) => {
+          const seen = new Set(items.map((c) => c.id));
+          return [...items, ...prev.filter((c) => !seen.has(c.id))];
+        });
       }
       if (fetchedCompanies.status === "fulfilled") {
         const val = fetchedCompanies.value as any;
-        setCompanies(Array.isArray(val) ? val : (val.items || []));
+        const items: Company[] = Array.isArray(val) ? val : val.items || [];
+        setTotalCompaniesCount(Array.isArray(val) ? items.length : val.total || items.length);
+        setCompanies((prev) => {
+          const seen = new Set(items.map((c) => c.id));
+          return [...items, ...prev.filter((c) => !seen.has(c.id))];
+        });
       }
       if (fetchedUsers.status === "fulfilled") {
         setUsers(Array.isArray(fetchedUsers.value) ? fetchedUsers.value : []);
@@ -522,6 +593,53 @@ export function DealForm({
     (f) => f.enabled && (!standardDealKeys.has(f.key) || f.is_custom)
   );
 
+  const handleContactSearch = React.useCallback(
+    (term: string) => {
+      if (contactSearchTimerRef.current) clearTimeout(contactSearchTimerRef.current);
+      const q = term.trim();
+      if (!q) return;
+      contactSearchTimerRef.current = setTimeout(async () => {
+        try {
+          const res = await api.getContacts({
+            search: q,
+            company_id: companyId && !companyAutoSelectedRef.current ? companyId : undefined,
+            limit: 100,
+          });
+          const items = res.items || [];
+          if (items.length > 0) {
+            setContacts((prev) => {
+              const seen = new Set(prev.map((c) => c.id));
+              return [...prev, ...items.filter((c) => !seen.has(c.id))];
+            });
+          }
+        } catch {
+          // Keep locally loaded contacts on transient search error
+        }
+      }, 250);
+    },
+    [companyId]
+  );
+
+  const handleCompanySearch = React.useCallback((term: string) => {
+    if (companySearchTimerRef.current) clearTimeout(companySearchTimerRef.current);
+    const q = term.trim();
+    if (!q) return;
+    companySearchTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await api.getCompanies({ search: q, limit: 100 });
+        const items = res.items || [];
+        if (items.length > 0) {
+          setCompanies((prev) => {
+            const seen = new Set(prev.map((c) => c.id));
+            return [...prev, ...items.filter((c) => !seen.has(c.id))];
+          });
+        }
+      } catch {
+        // Keep locally loaded companies on transient search error
+      }
+    }, 250);
+  }, []);
+
   if (!open) return null;
 
   return (
@@ -660,24 +778,31 @@ export function DealForm({
                     options={filteredContacts.map((c) => ({
                       value: c.id,
                       label: c.full_name || `${c.first_name} ${c.last_name}`.trim(),
-                      sublabel: c.company_name || c.email || undefined,
+                      sublabel: c.company?.name || c.email || undefined,
                       icon: UserIcon,
                     }))}
                     value={contactId}
+                    onSearchChange={handleContactSearch}
+                    footerText={
+                      totalContactsCount > contacts.length
+                        ? `Showing ${contacts.length} of ${totalContactsCount} contacts — type to search all`
+                        : undefined
+                    }
                     onChange={(val) => {
                       setContactId(val);
                       if (val) {
                         const match = contacts.find((c) => c.id === val);
                         if (match) {
                           setContactNameInput(match.full_name || `${match.first_name} ${match.last_name}`.trim());
-                          if (match.company_id) {
-                            setCompanyId(match.company_id);
-                            const comp = companies.find((c) => c.id === match.company_id);
-                            if (comp) setCompanyNameInput(comp.name);
-                          }
+                          selectCompanyForContact(match);
                         }
                       } else {
                         setContactNameInput("");
+                        if (companyAutoSelectedRef.current) {
+                          setCompanyId("");
+                          setCompanyNameInput("");
+                          companyAutoSelectedRef.current = false;
+                        }
                       }
                     }}
                     placeholder="Search & choose contact..."
@@ -718,7 +843,14 @@ export function DealForm({
                       icon: Building2,
                     }))}
                     value={companyId}
+                    onSearchChange={handleCompanySearch}
+                    footerText={
+                      totalCompaniesCount > companies.length
+                        ? `Showing ${companies.length} of ${totalCompaniesCount} companies — type to search all`
+                        : undefined
+                    }
                     onChange={(val) => {
+                      companyAutoSelectedRef.current = false;
                       setCompanyId(val);
                       if (val) {
                         const match = companies.find((c) => c.id === val);
@@ -950,11 +1082,7 @@ export function DealForm({
           setContacts((prev) => [newContact, ...prev.filter((c) => c.id !== newContact.id)]);
           setContactId(newContact.id);
           setContactNameInput(newContact.full_name || `${newContact.first_name} ${newContact.last_name}`.trim());
-          if (newContact.company_id) {
-            setCompanyId(newContact.company_id);
-            const comp = companies.find((c) => c.id === newContact.company_id);
-            if (comp) setCompanyNameInput(comp.name);
-          }
+          selectCompanyForContact(newContact);
           setIsContactModalOpen(false);
         }}
       />
@@ -965,6 +1093,7 @@ export function DealForm({
         open={isCompanyModalOpen}
         onOpenChange={setIsCompanyModalOpen}
         onSuccess={(newCompany) => {
+          companyAutoSelectedRef.current = false;
           setCompanies((prev) => [newCompany, ...prev.filter((c) => c.id !== newCompany.id)]);
           setCompanyId(newCompany.id);
           setCompanyNameInput(newCompany.name);

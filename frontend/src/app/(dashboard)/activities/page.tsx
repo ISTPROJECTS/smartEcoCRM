@@ -8,6 +8,7 @@ import { ActivityDetails } from "@/components/crm/activity-details";
 import { DeleteActivityDialog } from "@/components/crm/delete-activity-dialog";
 import { TaskForm } from "@/components/crm/task-form";
 import { LoadingState, EmptyState, ErrorState } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
 import { Activity } from "@/types/crm";
 import { api } from "@/lib/api-client";
 
@@ -63,12 +64,10 @@ export default function ActivitiesPage() {
     title?: string;
   }>({});
 
-  // Success Notification
-  const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
+  const { showToast } = useToast();
 
   function triggerSuccess(msg: string) {
-    setSuccessMessage(msg);
-    setTimeout(() => setSuccessMessage(null), 4000);
+    showToast(msg, "success");
   }
 
   // Debounce search input
@@ -143,7 +142,7 @@ export default function ActivitiesPage() {
           : `Activity "${activity.subject}" marked as scheduled.`
       );
     } catch (err: any) {
-      triggerSuccess(err.message || "Failed to update activity status.");
+      showToast(err.message || "Failed to update activity status.", "error");
     }
   }
 
@@ -194,19 +193,6 @@ export default function ActivitiesPage() {
         onRefresh={fetchActivities}
         isLoading={isLoading}
       />
-
-      {/* Success Notification Alert */}
-      {successMessage && (
-        <div className="mx-6 mt-3 flex items-center justify-between rounded-md bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 border border-emerald-200 shadow-xs animate-in fade-in">
-          <span>{successMessage}</span>
-          <button
-            onClick={() => setSuccessMessage(null)}
-            className="text-emerald-600 hover:text-emerald-900 font-bold ml-2"
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col overflow-y-auto min-h-0">

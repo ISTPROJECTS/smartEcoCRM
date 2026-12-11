@@ -52,10 +52,13 @@ class DealService:
 
         if search and search.strip():
             term = f"%{search.strip()}%"
+            contact_full_name = Contact.first_name.concat(" ").concat(Contact.last_name)
             base_query = base_query.where(
                 or_(
                     Deal.title.ilike(term),
                     Deal.description.ilike(term),
+                    Deal.company.has(Company.name.ilike(term)),
+                    Deal.contact.has(contact_full_name.ilike(term)),
                 )
             )
 

@@ -95,13 +95,18 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
         )}
       >
         {/* Brand Header */}
-        <div className="flex h-16 items-center px-4 border-b border-slate-700/60 justify-between">
+        <div
+          className={cn(
+            "flex h-16 items-center border-b border-slate-700/60",
+            collapsed ? "justify-center px-2" : "justify-between px-4"
+          )}
+        >
           {!collapsed && (
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#00AEEF] text-white font-bold shadow-md">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#00AEEF] text-white font-bold shadow-md">
                 <Flame className="h-5 w-5" />
               </div>
-              <div className="flex flex-col">
+              <div className="flex flex-col min-w-0">
                 <span className="font-bold tracking-tight text-white leading-none text-base">
                   smart<span className="text-[#00AEEF]">Eco</span>
                 </span>
@@ -115,7 +120,10 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
             </div>
           )}
           {collapsed && (
-            <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-[#00AEEF] text-white font-bold">
+            <div
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#00AEEF] text-white font-bold shadow-md"
+              title={`smartEco — ${currentUser?.company_name || "Simple CRM"}`}
+            >
               <Flame className="h-5 w-5" />
             </div>
           )}
@@ -131,8 +139,20 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
         </div>
 
         {/* Navigation Links */}
-        <nav className="flex-1 space-y-1 p-3 overflow-y-auto">
-          <div className="text-[11px] font-semibold text-slate-400 uppercase px-3 py-2">
+        <nav
+          className={cn(
+            "flex-1 space-y-1 overflow-y-auto overflow-x-hidden",
+            collapsed ? "p-2" : "p-3"
+          )}
+        >
+          <div
+            className={cn(
+              "font-semibold text-slate-400 uppercase",
+              collapsed
+                ? "text-[10px] tracking-wider text-center px-0 py-1.5"
+                : "text-[11px] px-3 py-2"
+            )}
+          >
             {!collapsed ? "CRM Modules" : "CRM"}
           </div>
           {NAV_ITEMS.map((item) => {
@@ -145,8 +165,8 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
                   key={item.label}
                   title={`${item.label} (Coming in next phase)`}
                   className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm text-slate-500 cursor-not-allowed",
-                    collapsed && "justify-center px-0"
+                    "flex items-center gap-3 rounded-md text-sm text-slate-500 cursor-not-allowed",
+                    collapsed ? "justify-center h-9 w-full px-0" : "px-3 py-2"
                   )}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -162,25 +182,40 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
                 key={item.label}
                 href={item.href}
                 onClick={() => onMobileClose?.()}
+                title={collapsed ? item.label : undefined}
                 className={cn(
-                  "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                  "flex items-center gap-3 rounded-md text-sm font-medium transition-colors",
                   isActive
                     ? "bg-[#00AEEF] text-white shadow-sm font-semibold"
                     : "text-slate-300 hover:bg-slate-700/60 hover:text-white",
-                  collapsed && "justify-center px-0"
+                  collapsed ? "justify-center h-9 w-full px-0" : "px-3 py-2"
                 )}
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                {!collapsed && <span>{item.label}</span>}
+                <Icon className={cn("shrink-0", collapsed ? "h-[18px] w-[18px]" : "h-4 w-4")} />
+                {!collapsed && <span className="truncate">{item.label}</span>}
               </Link>
             );
           })}
 
           {currentUser?.role === "admin" && (
-            <div className="pt-4 mt-3 border-t border-slate-700/60">
-              <div className="text-[11px] font-semibold text-emerald-400 uppercase px-3 py-1.5 flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {!collapsed ? "Admin Center" : "Admin"}
+            <div className="pt-3 mt-3 border-t border-slate-700/60 space-y-1">
+              <div
+                title={collapsed ? "Admin Center" : undefined}
+                className={cn(
+                  "font-semibold text-emerald-400 uppercase flex items-center",
+                  collapsed
+                    ? "justify-center text-[10px] tracking-wider px-0 py-1.5"
+                    : "text-[11px] px-3 py-1.5 gap-1.5"
+                )}
+              >
+                {!collapsed ? (
+                  <>
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Admin Center</span>
+                  </>
+                ) : (
+                  <span>Admin</span>
+                )}
               </div>
               {ADMIN_NAV_ITEMS.map((item) => {
                 const isActive = pathname.startsWith(item.href);
@@ -190,16 +225,17 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
                     key={item.label}
                     href={item.href}
                     onClick={() => onMobileClose?.()}
+                    title={collapsed ? item.label : undefined}
                     className={cn(
-                      "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                      "flex items-center gap-3 rounded-md text-sm font-medium transition-colors",
                       isActive
                         ? "bg-emerald-600 text-white shadow-xs font-semibold"
                         : "text-slate-300 hover:bg-slate-700/60 hover:text-white",
-                      collapsed && "justify-center px-0"
+                      collapsed ? "justify-center h-9 w-full px-0" : "px-3 py-2"
                     )}
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {!collapsed && <span>{item.label}</span>}
+                    <Icon className={cn("shrink-0", collapsed ? "h-[18px] w-[18px]" : "h-4 w-4")} />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
                   </Link>
                 );
               })}
@@ -208,17 +244,17 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
         </nav>
 
       {/* Footer / Logout & Collapse Toggle */}
-      <div className="border-t border-slate-700/60 p-3 space-y-1">
+      <div className={cn("border-t border-slate-700/60 space-y-1", collapsed ? "p-2" : "p-3")}>
         <button
           type="button"
           onClick={() => api.logout()}
           className={cn(
-            "flex w-full items-center gap-3 rounded-md px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/10 hover:text-rose-200 transition-colors",
-            collapsed && "justify-center px-0"
+            "flex w-full items-center gap-3 rounded-md text-xs font-semibold text-rose-300 hover:bg-rose-500/10 hover:text-rose-200 transition-colors",
+            collapsed ? "justify-center h-9 px-0" : "px-3 py-2"
           )}
           title="Sign out of smartEco"
         >
-          <LogOut className="h-4 w-4 shrink-0 text-rose-400" />
+          <LogOut className={cn("shrink-0 text-rose-400", collapsed ? "h-[18px] w-[18px]" : "h-4 w-4")} />
           {!collapsed && <span>Log Out</span>}
         </button>
 

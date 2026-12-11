@@ -8,6 +8,7 @@ import { TaskDetails } from "@/components/crm/task-details";
 import { DeleteTaskDialog } from "@/components/crm/delete-task-dialog";
 import { ActivityForm } from "@/components/crm/activity-form";
 import { LoadingState, EmptyState, ErrorState } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
 import { Task } from "@/types/crm";
 import { api } from "@/lib/api-client";
 
@@ -67,12 +68,10 @@ export default function TasksPage() {
     companyId?: string | null;
   }>({});
 
-  // Success Notification
-  const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
+  const { showToast } = useToast();
 
   function triggerSuccess(msg: string) {
-    setSuccessMessage(msg);
-    setTimeout(() => setSuccessMessage(null), 4000);
+    showToast(msg, "success");
   }
 
   // Debounce search input
@@ -140,7 +139,7 @@ export default function TasksPage() {
           : `Task "${task.title}" reopened.`
       );
     } catch (err: any) {
-      triggerSuccess(err.message || "Failed to update task status.");
+      showToast(err.message || "Failed to update task status.", "error");
     }
   }
 
@@ -191,19 +190,6 @@ export default function TasksPage() {
         onRefresh={fetchTasks}
         isLoading={isLoading}
       />
-
-      {/* Success Notification Alert */}
-      {successMessage && (
-        <div className="mx-6 mt-3 flex items-center justify-between rounded-md bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 border border-emerald-200 shadow-xs animate-in fade-in">
-          <span>{successMessage}</span>
-          <button
-            onClick={() => setSuccessMessage(null)}
-            className="text-emerald-600 hover:text-emerald-900 font-bold ml-2"
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col overflow-y-auto min-h-0">
