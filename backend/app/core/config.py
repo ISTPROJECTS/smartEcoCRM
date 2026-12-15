@@ -26,6 +26,16 @@ class Settings(BaseSettings):
     # Optional direct DATABASE_URL override
     DATABASE_URL: Optional[str] = None
 
+    # Stripe Billing Configuration
+    STRIPE_SECRET_KEY: Optional[str] = None
+    STRIPE_PUBLISHABLE_KEY: Optional[str] = None
+    STRIPE_WEBHOOK_SECRET: Optional[str] = None
+    STRIPE_PRICE_PRO_MONTHLY: Optional[str] = None
+    STRIPE_PRICE_PRO_ANNUAL: Optional[str] = None
+    STRIPE_PRICE_ENTERPRISE_MONTHLY: Optional[str] = None
+    STRIPE_PRICE_ENTERPRISE_ANNUAL: Optional[str] = None
+    FRONTEND_URL: str = "http://localhost:3000"
+
     # CORS configuration
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:3000",

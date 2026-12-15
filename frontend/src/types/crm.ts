@@ -580,3 +580,62 @@ export interface ReportResponse {
   user_reports: UserEfficiencyReport[];
   report?: UserEfficiencyReport | null;
 }
+
+export type SubscriptionPlanId = "free" | "pro" | "enterprise";
+export type SubscriptionBillingCycle = "monthly" | "annual";
+
+export interface SubscriptionPlanInfo {
+  id: SubscriptionPlanId;
+  name: string;
+  tagline: string;
+  monthly_price: number;
+  annual_price_per_month: number;
+  popular: boolean;
+  features: string[];
+}
+
+export interface PaymentMethodSummary {
+  brand: string;
+  last4: string;
+  exp_month?: number | null;
+  exp_year?: number | null;
+}
+
+export interface SubscriptionInvoice {
+  id: string;
+  number?: string | null;
+  date: string;
+  description: string;
+  amount_paid: number;
+  currency: string;
+  status: string;
+  invoice_pdf?: string | null;
+  hosted_invoice_url?: string | null;
+}
+
+export interface SubscriptionOverview {
+  company_name: string;
+  plan_id: SubscriptionPlanId;
+  billing_cycle: SubscriptionBillingCycle;
+  status: string;
+  stripe_configured: boolean;
+  stripe_customer_id?: string | null;
+  stripe_subscription_id?: string | null;
+  current_period_start?: string | null;
+  current_period_end?: string | null;
+  cancel_at_period_end: boolean;
+  payment_method?: PaymentMethodSummary | null;
+  invoices: SubscriptionInvoice[];
+  plans: SubscriptionPlanInfo[];
+}
+
+export interface CheckoutSessionResponse {
+  checkout_url?: string | null;
+  session_id?: string | null;
+  switched_directly: boolean;
+  message: string;
+}
+
+export interface PortalSessionResponse {
+  portal_url: string;
+}

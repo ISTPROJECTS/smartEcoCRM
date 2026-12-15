@@ -13,6 +13,7 @@ from backend.app.api.v1.endpoints import (
     lookups,
     pipeline_stages,
     reports,
+    subscriptions,
     tasks,
 )
 
@@ -21,6 +22,11 @@ api_router = APIRouter()
 # Public endpoints
 api_router.include_router(health.router, tags=["Health"])
 api_router.include_router(auth.router, prefix="/auth", tags=["Authentication"])
+api_router.include_router(
+    subscriptions.webhook_router,
+    prefix="/subscriptions",
+    tags=["Subscriptions"],
+)
 
 # Protected endpoints requiring active authenticated session
 protected_deps = [Depends(get_current_active_user)]
@@ -88,6 +94,12 @@ api_router.include_router(
     reports.router,
     prefix="/reports",
     tags=["Reports"],
+    dependencies=protected_deps,
+)
+api_router.include_router(
+    subscriptions.router,
+    prefix="/subscriptions",
+    tags=["Subscriptions"],
     dependencies=protected_deps,
 )
 

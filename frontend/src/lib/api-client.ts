@@ -20,7 +20,12 @@ import {
   FormConfig,
   FormFieldConfig,
   PipelineStage,
+  PortalSessionResponse,
   ReportResponse,
+  SubscriptionBillingCycle,
+  SubscriptionOverview,
+  SubscriptionPlanId,
+  CheckoutSessionResponse,
   Task,
   TaskCreateInput,
   TaskListResponse,
@@ -646,5 +651,45 @@ export const api = {
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(blobUrl);
+  },
+
+  // Subscription & Stripe Billing
+  async getSubscription(): Promise<SubscriptionOverview> {
+    return request<SubscriptionOverview>("/api/v1/subscriptions/current");
+  },
+
+  async createCheckoutSession(data: {
+    plan_id: SubscriptionPlanId;
+    billing_cycle: SubscriptionBillingCycle;
+    success_url?: string;
+    cancel_url?: string;
+  }): Promise<CheckoutSessionResponse> {
+    return request<CheckoutSessionResponse>("/api/v1/subscriptions/checkout", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async createBillingPortalSession(return_url?: string): Promise<PortalSessionResponse> {
+    return request<PortalSessionResponse>("/api/v1/subscriptions/portal", {
+      method: "POST",
+      body: JSON.stringify({ return_url }),
+    });
+  },
+
+  async syncSubscription(session_id?: string): Promise<SubscriptionOverview> {
+    return request<SubscriptionOverview>("/api/v1/subscriptions/sync", {
+      method: "POST",
+      body: JSON.stringify({ session_id }),
+    });
+  },
+
+  async updateSubscriptionCancellation(
+    cancel_at_period_end: boolean
+  ): Promise<SubscriptionOverview> {
+    return request<SubscriptionOverview>("/api/v1/subscriptions/cancel", {
+      method: "POST",
+      body: JSON.stringify({ cancel_at_period_end }),
+    });
   },
 };
