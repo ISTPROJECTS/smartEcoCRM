@@ -19,6 +19,7 @@ import {
   User as UserIcon,
   LogOut,
   BarChart3,
+  CreditCard,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api-client";
@@ -44,6 +45,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Tasks", href: "/tasks", icon: CheckSquare },
   { label: "Activities", href: "/activities", icon: CalendarCheck2 },
   { label: "Reports", href: "/reports", icon: BarChart3 },
+  { label: "Subscription", href: "/subscription", icon: CreditCard },
   { label: "My Profile", href: "/profile", icon: UserIcon },
 ];
 
