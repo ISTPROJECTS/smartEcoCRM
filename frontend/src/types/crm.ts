@@ -639,3 +639,66 @@ export interface CheckoutSessionResponse {
 export interface PortalSessionResponse {
   portal_url: string;
 }
+
+export type BackupFrequency = "hourly" | "daily" | "weekly" | "monthly";
+
+export interface BackupRecord {
+  id: string;
+  company_name: string;
+  name: string;
+  description?: string | null;
+  backup_type: string;
+  status: string;
+  file_name?: string | null;
+  file_path?: string | null;
+  size_bytes: number;
+  scope: string;
+  created_by_name: string;
+  error_message?: string | null;
+  created_at: string;
+}
+
+export interface BackupSettings {
+  company_name: string;
+  auto_enabled: boolean;
+  frequency: BackupFrequency | string;
+  scheduled_time: string;
+  timezone: string;
+  retention_days: number;
+  notify_on_failure: boolean;
+  last_run_at?: string | null;
+}
+
+export interface RecoveryLog {
+  id: string;
+  company_name: string;
+  backup_id?: string | null;
+  backup_name: string;
+  status: string;
+  initiated_by_name: string;
+  duration_seconds?: number | null;
+  error_message?: string | null;
+  created_at: string;
+}
+
+export interface BackupStorageStatus {
+  available: boolean;
+  free_space_gb?: number | null;
+  message: string;
+}
+
+export interface BackupKpis {
+  last_successful_at?: string | null;
+  auto_enabled: boolean;
+  available_count: number;
+  failed_count: number;
+}
+
+export interface BackupOverview {
+  company_name: string;
+  kpis: BackupKpis;
+  storage: BackupStorageStatus;
+  settings: BackupSettings;
+  backups: BackupRecord[];
+  recoveries: RecoveryLog[];
+}

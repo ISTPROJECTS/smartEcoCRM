@@ -1,6 +1,7 @@
+from datetime import datetime
 import uuid
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
-from sqlalchemy import JSON, ForeignKey, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.db.base import Base, GUID, TimestampMixin
 
@@ -70,6 +71,16 @@ class Contact(Base, TimestampMixin):
     custom_fields: Mapped[Optional[Dict[str, Any]]] = mapped_column(
         JSON,
         default=dict,
+        nullable=True,
+    )
+    is_deleted: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+        index=True,
+    )
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
         nullable=True,
     )
 

@@ -20,6 +20,7 @@ import {
   LogOut,
   BarChart3,
   CreditCard,
+  DatabaseBackup,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api-client";
@@ -52,6 +53,7 @@ const NAV_ITEMS: NavItem[] = [
 const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: "Company Users", href: "/admin/users", icon: ShieldCheck },
   { label: "Form Builder", href: "/admin/forms", icon: SlidersHorizontal },
+  { label: "Backup & Recovery", href: "/admin/backups", icon: DatabaseBackup },
 ];
 
 export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
@@ -99,7 +101,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
         {/* Brand Header */}
         <div
           className={cn(
-            "flex h-16 items-center border-b border-slate-700/60",
+            "flex h-14 items-center border-b border-slate-700/60",
             collapsed ? "justify-center px-2" : "justify-between px-4"
           )}
         >
@@ -143,16 +145,16 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
         {/* Navigation Links */}
         <nav
           className={cn(
-            "flex-1 space-y-1 overflow-y-auto overflow-x-hidden",
-            collapsed ? "p-2" : "p-3"
+            "flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            collapsed ? "p-2" : "p-2.5"
           )}
         >
           <div
             className={cn(
               "font-semibold text-slate-400 uppercase",
               collapsed
-                ? "text-[10px] tracking-wider text-center px-0 py-1.5"
-                : "text-[11px] px-3 py-2"
+                ? "text-[10px] tracking-wider text-center px-0 py-1"
+                : "text-[11px] px-3 py-1.5"
             )}
           >
             {!collapsed ? "CRM Modules" : "CRM"}
@@ -190,7 +192,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
                   isActive
                     ? "bg-[#00AEEF] text-white shadow-sm font-semibold"
                     : "text-slate-300 hover:bg-slate-700/60 hover:text-white",
-                  collapsed ? "justify-center h-9 w-full px-0" : "px-3 py-2"
+                  collapsed ? "justify-center h-8 w-full px-0" : "px-3 py-1.5"
                 )}
               >
                 <Icon className={cn("shrink-0", collapsed ? "h-[18px] w-[18px]" : "h-4 w-4")} />
@@ -200,14 +202,14 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
           })}
 
           {currentUser?.role === "admin" && (
-            <div className="pt-3 mt-3 border-t border-slate-700/60 space-y-1">
+            <div className="pt-2 mt-2 border-t border-slate-700/60 space-y-0.5">
               <div
                 title={collapsed ? "Admin Center" : undefined}
                 className={cn(
                   "font-semibold text-emerald-400 uppercase flex items-center",
                   collapsed
-                    ? "justify-center text-[10px] tracking-wider px-0 py-1.5"
-                    : "text-[11px] px-3 py-1.5 gap-1.5"
+                    ? "justify-center text-[10px] tracking-wider px-0 py-1"
+                    : "text-[11px] px-3 py-1 gap-1.5"
                 )}
               >
                 {!collapsed ? (
@@ -233,7 +235,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
                       isActive
                         ? "bg-emerald-600 text-white shadow-xs font-semibold"
                         : "text-slate-300 hover:bg-slate-700/60 hover:text-white",
-                      collapsed ? "justify-center h-9 w-full px-0" : "px-3 py-2"
+                      collapsed ? "justify-center h-8 w-full px-0" : "px-3 py-1.5"
                     )}
                   >
                     <Icon className={cn("shrink-0", collapsed ? "h-[18px] w-[18px]" : "h-4 w-4")} />
@@ -246,13 +248,13 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
         </nav>
 
       {/* Footer / Logout & Collapse Toggle */}
-      <div className={cn("border-t border-slate-700/60 space-y-1", collapsed ? "p-2" : "p-3")}>
+      <div className={cn("border-t border-slate-700/60 space-y-0.5", collapsed ? "p-2" : "p-2.5")}>
         <button
           type="button"
           onClick={() => api.logout()}
           className={cn(
             "flex w-full items-center gap-3 rounded-md text-xs font-semibold text-rose-300 hover:bg-rose-500/10 hover:text-rose-200 transition-colors",
-            collapsed ? "justify-center h-9 px-0" : "px-3 py-2"
+            collapsed ? "justify-center h-8 px-0" : "px-3 py-1.5"
           )}
           title="Sign out of smartEco"
         >
@@ -262,7 +264,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
 
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="flex w-full items-center justify-center gap-2 rounded-md p-2 text-xs text-slate-400 hover:bg-slate-700/60 hover:text-white transition-colors"
+          className="flex w-full items-center justify-center gap-2 rounded-md p-1.5 text-xs text-slate-400 hover:bg-slate-700/60 hover:text-white transition-colors"
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
         >
           {collapsed ? (

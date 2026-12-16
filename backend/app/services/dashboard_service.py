@@ -147,7 +147,7 @@ class DashboardService:
         # 3. Deals Summary & Commercial Pipeline
         deal_stmt = (
             select(Deal)
-            .where(*deal_user_filter)
+            .where(Deal.is_deleted.is_(False), *deal_user_filter)
             .options(
                 selectinload(Deal.stage),
                 selectinload(Deal.company),
@@ -185,8 +185,18 @@ class DashboardService:
         )
 
         # 4. Network Metrics (Contacts & Companies)
-        total_contacts = await db.scalar(select(func.count(Contact.id)).where(*contact_user_filter)) or 0
-        total_companies = await db.scalar(select(func.count(Company.id)).where(*company_user_filter)) or 0
+        total_contacts = (
+            await db.scalar(
+                select(func.count(Contact.id)).where(Contact.is_deleted.is_(False), *contact_user_filter)
+            )
+            or 0
+        )
+        total_companies = (
+            await db.scalar(
+                select(func.count(Company.id)).where(Company.is_deleted.is_(False), *company_user_filter)
+            )
+            or 0
+        )
         network_metrics = NetworkMetrics(
             total_contacts=total_contacts,
             total_companies=total_companies,
@@ -287,7 +297,13 @@ class DashboardService:
                 
                 # deals won
                 won_d_res = await db.execute(
-                    select(Deal).join(Deal.stage).where(Deal.responsible_user_id == u.id, Deal.stage.has(is_won=True))
+                    select(Deal)
+                    .join(Deal.stage)
+                    .where(
+                        Deal.is_deleted.is_(False),
+                        Deal.responsible_user_id == u.id,
+                        Deal.stage.has(is_won=True),
+                    )
                 )
                 u_won_deals = list(won_d_res.scalars().all())
                 u_won_count = len(u_won_deals)

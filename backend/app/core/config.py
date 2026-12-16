@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     STRIPE_PRICE_ENTERPRISE_ANNUAL: Optional[str] = None
     FRONTEND_URL: str = "http://localhost:3000"
 
+    # Backup & Recovery Storage Configuration (configured strictly via .env)
+    BACKUP_STORAGE_DIR: Optional[str] = None
+
     # CORS configuration
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:3000",

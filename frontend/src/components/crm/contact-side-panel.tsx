@@ -8,6 +8,7 @@ import { RecordActivityTasks } from "@/components/crm/record-activity-tasks";
 import { FormFieldWrapper, FormFieldUpdates } from "@/components/crm/form-field-wrapper";
 import { FormBuilderActions } from "@/components/crm/form-builder-actions";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { useToast } from "@/components/ui/toast";
 import { DEFAULT_CONTACT_FIELDS, CONTACT_STAGES } from "@/lib/form-defaults";
 import dynamic from "next/dynamic";
 
@@ -215,6 +216,7 @@ export function ContactSidePanel({
   }, [companyId, contact?.company_id, contact?.company, companies]);
 
   // Validation & Saving states
+  const { showToast } = useToast();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState("General");
@@ -541,7 +543,7 @@ export function ContactSidePanel({
       }
     } catch (err: any) {
       const msg = err.detail || err.message || "Failed to save contact.";
-      const newErrors: Record<string, string> = { form: msg };
+      const newErrors: Record<string, string> = {};
       if (typeof msg === "string") {
         const lower = msg.toLowerCase();
         if (lower.includes("name")) newErrors.first_name = msg;
@@ -549,6 +551,7 @@ export function ContactSidePanel({
         else if (lower.includes("phone")) newErrors.phone = msg;
       }
       setErrors(newErrors);
+      showToast(typeof msg === "string" ? msg : "Failed to save contact.", "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -1619,10 +1622,7 @@ export function ContactSidePanel({
         associatedCompany={associatedCompany as any}
         stickyActionBar={
           isInEditState ? (
-            <div className="flex items-center justify-between w-full">
-              <div className="text-xs text-slate-400">
-                {errors.form && <span className="text-red-500 font-medium">{errors.form}</span>}
-              </div>
+            <div className="flex items-center justify-end w-full">
               <div className="flex items-center gap-3">
                 <button
                   type="button"

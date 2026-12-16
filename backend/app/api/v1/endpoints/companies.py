@@ -204,8 +204,8 @@ async def update_company(
 @router.delete(
     "/{company_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete company",
-    description="Permanently delete a company from the CRM. Fails with 409 Conflict if active contacts or deals exist.",
+    summary="Soft-delete company",
+    description="Soft-delete a company from the CRM (sets is_deleted=True and deleted_at). Fails with 409 Conflict if active contacts or deals exist.",
 )
 async def delete_company(
     company_id: uuid.UUID,
@@ -220,3 +220,28 @@ async def delete_company(
         )
     await CompanyService.delete_company(db=db, company=company)
     return None
+
+
+@router.post(
+    "/{company_id}/restore",
+    response_model=CompanyResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Restore soft-deleted company",
+    description="Restore a previously soft-deleted company back into the active CRM directory.",
+)
+async def restore_company(
+    company_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    company = await CompanyService.get_company_by_id(
+        db=db, company_id=company_id, current_user=current_user, include_deleted=True
+    )
+    if not company or not company.is_deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Deleted company with ID '{company_id}' not found",
+        )
+    restored = await CompanyService.restore_company(db=db, company=company)
+    resp = CompanyResponse.model_validate(restored)
+    return augment_company_response(restored, resp)

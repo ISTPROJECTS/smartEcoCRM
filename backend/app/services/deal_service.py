@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import uuid
 from typing import List, Optional, Tuple
 from sqlalchemy import func, or_, select
@@ -31,9 +32,12 @@ class DealService:
         company_id: Optional[uuid.UUID] = None,
         contact_id: Optional[uuid.UUID] = None,
         current_user: Optional[User] = None,
+        include_deleted: bool = False,
     ) -> Tuple[List[Deal], int]:
         """Fetch a paginated list of deals with optional search, stage filtering, company/contact filter, and account isolation."""
         base_query = select(Deal)
+        if not include_deleted:
+            base_query = base_query.where(Deal.is_deleted.is_(False))
 
         if current_user:
             if getattr(current_user, "company_name", None):
@@ -86,7 +90,10 @@ class DealService:
 
     @staticmethod
     async def get_deal_by_id(
-        db: AsyncSession, deal_id: uuid.UUID, current_user: Optional[User] = None
+        db: AsyncSession,
+        deal_id: uuid.UUID,
+        current_user: Optional[User] = None,
+        include_deleted: bool = False,
     ) -> Optional[Deal]:
         """Fetch a single deal by its ID with all relationships eagerly loaded and account validation."""
         stmt = (
@@ -99,6 +106,8 @@ class DealService:
                 selectinload(Deal.responsible_user),
             )
         )
+        if not include_deleted:
+            stmt = stmt.where(Deal.is_deleted.is_(False))
         if current_user:
             if getattr(current_user, "company_name", None):
                 stmt = stmt.where(Deal.company_name == current_user.company_name)
@@ -136,7 +145,9 @@ class DealService:
 
         # 2. Validate Contact if supplied
         if deal_in.contact_id:
-            contact_stmt = select(Contact).where(Contact.id == deal_in.contact_id)
+            contact_stmt = select(Contact).where(
+                Contact.id == deal_in.contact_id, Contact.is_deleted.is_(False)
+            )
             contact_res = await db.execute(contact_stmt)
             if not contact_res.scalar_one_or_none():
                 raise HTTPException(
@@ -146,7 +157,9 @@ class DealService:
 
         # 3. Validate Company if supplied
         if deal_in.company_id:
-            company_stmt = select(Company).where(Company.id == deal_in.company_id)
+            company_stmt = select(Company).where(
+                Company.id == deal_in.company_id, Company.is_deleted.is_(False)
+            )
             company_res = await db.execute(company_stmt)
             if not company_res.scalar_one_or_none():
                 raise HTTPException(
@@ -208,7 +221,9 @@ class DealService:
 
         if "contact_id" in update_data:
             if update_data["contact_id"] is not None:
-                contact_stmt = select(Contact).where(Contact.id == update_data["contact_id"])
+                contact_stmt = select(Contact).where(
+                    Contact.id == update_data["contact_id"], Contact.is_deleted.is_(False)
+                )
                 contact_res = await db.execute(contact_stmt)
                 contact_obj = contact_res.scalar_one_or_none()
                 if not contact_obj:
@@ -225,7 +240,9 @@ class DealService:
 
         if "company_id" in update_data:
             if update_data["company_id"] is not None:
-                company_stmt = select(Company).where(Company.id == update_data["company_id"])
+                company_stmt = select(Company).where(
+                    Company.id == update_data["company_id"], Company.is_deleted.is_(False)
+                )
                 company_res = await db.execute(company_stmt)
                 company_obj = company_res.scalar_one_or_none()
                 if not company_obj:
@@ -271,6 +288,21 @@ class DealService:
 
     @staticmethod
     async def delete_deal(db: AsyncSession, deal: Deal) -> None:
-        """Delete a deal."""
-        await db.delete(deal)
+        """Soft-delete a deal by setting is_deleted=True and deleted_at."""
+        deal.is_deleted = True
+        deal.deleted_at = datetime.now(timezone.utc)
         await db.flush()
+
+    @staticmethod
+    async def restore_deal(db: AsyncSession, deal: Deal) -> Deal:
+        """Restore a previously soft-deleted deal."""
+        deal.is_deleted = False
+        deal.deleted_at = None
+        await db.flush()
+        restored = await DealService.get_deal_by_id(db, deal.id)
+        if not restored:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to retrieve restored deal",
+            )
+        return restored

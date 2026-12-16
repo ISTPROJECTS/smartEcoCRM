@@ -103,7 +103,7 @@ async def check_company_duplicate(
             detail="A valid corporate website URL with domain is required (e.g. acme.com or https://www.acme.com)",
         )
 
-    query = select(Company).where(Company.website.isnot(None))
+    query = select(Company).where(Company.website.isnot(None), Company.is_deleted.is_(False))
     if exclude_id:
         query = query.where(Company.id != exclude_id)
 
@@ -153,7 +153,7 @@ async def check_contact_duplicate(
     em_clean = (email or "").strip().lower() if email and email.strip() else None
     ph_digits = normalize_phone(phone)
 
-    query = select(Contact).options(selectinload(Contact.company))
+    query = select(Contact).where(Contact.is_deleted.is_(False)).options(selectinload(Contact.company))
     if exclude_id:
         query = query.where(Contact.id != exclude_id)
 

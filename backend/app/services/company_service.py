@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import uuid
 from typing import List, Optional, Tuple
 from fastapi import HTTPException, status
@@ -25,9 +26,12 @@ class CompanyService:
         sort_field: Optional[str] = "created_at",
         sort_order: Optional[str] = "desc",
         current_user: Optional[User] = None,
+        include_deleted: bool = False,
     ) -> Tuple[List[Company], int]:
         """Fetch a paginated list of companies with optional keyword search, sorting, and account isolation."""
         base_query = select(Company)
+        if not include_deleted:
+            base_query = base_query.where(Company.is_deleted.is_(False))
 
         if current_user:
             if getattr(current_user, "company_name", None):
@@ -85,7 +89,10 @@ class CompanyService:
 
     @staticmethod
     async def get_company_by_id(
-        db: AsyncSession, company_id: uuid.UUID, current_user: Optional[User] = None
+        db: AsyncSession,
+        company_id: uuid.UUID,
+        current_user: Optional[User] = None,
+        include_deleted: bool = False,
     ) -> Optional[Company]:
         """Fetch a single company by UUID with all contacts, user, deals, and activities eagerly loaded and account validation."""
         stmt = (
@@ -98,6 +105,8 @@ class CompanyService:
                 selectinload(Company.activities),
             )
         )
+        if not include_deleted:
+            stmt = stmt.where(Company.is_deleted.is_(False))
         if current_user:
             if getattr(current_user, "company_name", None):
                 stmt = stmt.where(Company.company_name == current_user.company_name)
@@ -163,7 +172,9 @@ class CompanyService:
         user_id = current_user.id if current_user else None
         is_admin = (getattr(current_user, "role", "agent") == "admin") if current_user else False
 
-        existing_stmt = select(Company.name, Company.website).where(Company.website.isnot(None))
+        existing_stmt = select(Company.name, Company.website).where(
+            Company.website.isnot(None), Company.is_deleted.is_(False)
+        )
         if workspace:
             existing_stmt = existing_stmt.where(Company.company_name == workspace)
         elif user_id and not is_admin:
@@ -271,10 +282,17 @@ class CompanyService:
 
     @staticmethod
     async def delete_company(db: AsyncSession, company: Company) -> None:
-        """Safely delete a company. Prevents deletion if related contacts or deals exist."""
-        # Check for related contacts or deals
-        contact_count = len(company.contacts) if company.contacts else 0
-        deal_count = len(company.deals) if company.deals else 0
+        """Safely soft-delete a company. Prevents deletion if active (non-deleted) contacts or deals exist."""
+        contact_count = (
+            sum(1 for c in company.contacts if not getattr(c, "is_deleted", False))
+            if company.contacts
+            else 0
+        )
+        deal_count = (
+            sum(1 for d in company.deals if not getattr(d, "is_deleted", False))
+            if company.deals
+            else 0
+        )
 
         if contact_count > 0 or deal_count > 0:
             raise HTTPException(
@@ -286,5 +304,20 @@ class CompanyService:
                 ),
             )
 
-        await db.delete(company)
+        company.is_deleted = True
+        company.deleted_at = datetime.now(timezone.utc)
         await db.flush()
+
+    @staticmethod
+    async def restore_company(db: AsyncSession, company: Company) -> Company:
+        """Restore a previously soft-deleted company."""
+        company.is_deleted = False
+        company.deleted_at = None
+        await db.flush()
+        restored = await CompanyService.get_company_by_id(db, company.id)
+        if not restored:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to retrieve restored company",
+            )
+        return restored

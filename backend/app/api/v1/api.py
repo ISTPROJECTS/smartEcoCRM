@@ -4,6 +4,7 @@ from backend.app.api.v1.endpoints import (
     activities,
     admin_users,
     auth,
+    backups,
     companies,
     contacts,
     dashboard,
@@ -82,6 +83,12 @@ api_router.include_router(
     admin_users.router,
     prefix="/admin",
     tags=["Admin"],
+    dependencies=protected_deps,
+)
+api_router.include_router(
+    backups.router,
+    prefix="/admin/backups",
+    tags=["Backup & Recovery"],
     dependencies=protected_deps,
 )
 api_router.include_router(

@@ -8,6 +8,7 @@ import { RecordActivityTasks } from "@/components/crm/record-activity-tasks";
 import { FormFieldWrapper, FormFieldUpdates } from "@/components/crm/form-field-wrapper";
 import { FormBuilderActions } from "@/components/crm/form-builder-actions";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { useToast } from "@/components/ui/toast";
 import { DEFAULT_COMPANY_FIELDS, COMPANY_STAGES } from "@/lib/form-defaults";
 import { extractDomain } from "@/lib/utils";
 import { ContactForm } from "@/components/crm/contact-form";
@@ -369,6 +370,7 @@ export function CompanySidePanel({
   };
 
   // Validation & Saving states
+  const { showToast } = useToast();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState("General");
@@ -718,11 +720,12 @@ export function CompanySidePanel({
       }
     } catch (err: any) {
       const msg = err.detail || err.message || "Failed to save company.";
-      const newErrors: Record<string, string> = { form: msg };
+      const newErrors: Record<string, string> = {};
       if (typeof msg === "string" && (msg.toLowerCase().includes("domain") || msg.toLowerCase().includes("website"))) {
         newErrors.website = msg;
       }
       setErrors(newErrors);
+      showToast(typeof msg === "string" ? msg : "Failed to save company.", "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -2052,10 +2055,7 @@ export function CompanySidePanel({
         associatedCompany={company}
         stickyActionBar={
           isInEditState ? (
-            <div className="flex items-center justify-between w-full">
-              <div className="text-xs text-slate-400">
-                {errors.form && <span className="text-red-500 font-medium">{errors.form}</span>}
-              </div>
+            <div className="flex items-center justify-end w-full">
               <div className="flex items-center gap-3">
                 <button
                   type="button"

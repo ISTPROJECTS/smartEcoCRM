@@ -197,8 +197,8 @@ async def update_contact(
 @router.delete(
     "/{contact_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete contact",
-    description="Permanently delete a contact from the CRM.",
+    summary="Soft-delete contact",
+    description="Soft-delete a contact from the CRM (sets is_deleted=True and deleted_at).",
 )
 async def delete_contact(
     contact_id: uuid.UUID,
@@ -213,3 +213,28 @@ async def delete_contact(
         )
     await ContactService.delete_contact(db=db, contact=contact)
     return None
+
+
+@router.post(
+    "/{contact_id}/restore",
+    response_model=ContactResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Restore soft-deleted contact",
+    description="Restore a previously soft-deleted contact back into the active CRM directory.",
+)
+async def restore_contact(
+    contact_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    contact = await ContactService.get_contact_by_id(
+        db=db, contact_id=contact_id, current_user=current_user, include_deleted=True
+    )
+    if not contact or not contact.is_deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Deleted contact with ID '{contact_id}' not found",
+        )
+    restored = await ContactService.restore_contact(db=db, contact=contact)
+    resp = ContactResponse.model_validate(restored)
+    return augment_contact_response(restored, resp)

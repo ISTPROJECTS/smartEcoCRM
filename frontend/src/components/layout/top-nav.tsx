@@ -21,6 +21,7 @@ const ROUTE_CONFIG: Record<string, { title: string; badge: string }> = {
   "/activities": { title: "Activities", badge: "Customer Interactions" },
   "/admin/users": { title: "Company Users", badge: "Admin Team Management" },
   "/admin/forms": { title: "Form Builder", badge: "Configurable Creation Forms" },
+  "/admin/backups": { title: "Backup & Recovery", badge: "Data Protection & Restore" },
   "/reports": { title: "Reports", badge: "Team Efficiency & Exports" },
   "/subscription": { title: "Subscription", badge: "Plans & Billing" },
   "/profile": { title: "My Profile", badge: "Account & Preferences" },

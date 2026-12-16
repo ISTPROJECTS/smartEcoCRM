@@ -40,6 +40,9 @@ services:
       STRIPE_PRICE_PRO_ANNUAL: ${STRIPE_PRICE_PRO_ANNUAL:-}
       STRIPE_PRICE_ENTERPRISE_MONTHLY: ${STRIPE_PRICE_ENTERPRISE_MONTHLY:-}
       STRIPE_PRICE_ENTERPRISE_ANNUAL: ${STRIPE_PRICE_ENTERPRISE_ANNUAL:-}
+      BACKUP_STORAGE_DIR: ${BACKUP_STORAGE_DIR:-/var/backups/smarteco_crm}
+    volumes:
+      - backup_data:/var/backups/smarteco_crm
     ports:
       - "${BACKEND_PORT:-8000}:8000"
 
@@ -75,3 +78,4 @@ services:
 
 volumes:
   postgres_data:
+  backup_data:

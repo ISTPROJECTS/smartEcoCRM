@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import uuid
 from typing import List, Optional, Tuple
 from fastapi import HTTPException, status
@@ -27,9 +28,12 @@ class ContactService:
         sort_field: Optional[str] = "created_at",
         sort_order: Optional[str] = "desc",
         current_user: Optional[User] = None,
+        include_deleted: bool = False,
     ) -> Tuple[List[Contact], int]:
         """Fetch a paginated list of contacts with optional search, company filtering, sorting, and account isolation."""
         base_query = select(Contact)
+        if not include_deleted:
+            base_query = base_query.where(Contact.is_deleted.is_(False))
 
         if current_user:
             if getattr(current_user, "company_name", None):
@@ -92,7 +96,10 @@ class ContactService:
 
     @staticmethod
     async def get_contact_by_id(
-        db: AsyncSession, contact_id: uuid.UUID, current_user: Optional[User] = None
+        db: AsyncSession,
+        contact_id: uuid.UUID,
+        current_user: Optional[User] = None,
+        include_deleted: bool = False,
     ) -> Optional[Contact]:
         """Fetch a single contact by UUID with company, user, deals, and activities eagerly loaded and account validation."""
         stmt = (
@@ -105,6 +112,8 @@ class ContactService:
                 selectinload(Contact.activities),
             )
         )
+        if not include_deleted:
+            stmt = stmt.where(Contact.is_deleted.is_(False))
         if current_user:
             if getattr(current_user, "company_name", None):
                 stmt = stmt.where(Contact.company_name == current_user.company_name)
@@ -120,7 +129,9 @@ class ContactService:
     ) -> Contact:
         """Create a new contact after validating company existence, verifying duplicate detection, and assigning owner."""
         if contact_in.company_id:
-            company_stmt = select(Company).where(Company.id == contact_in.company_id)
+            company_stmt = select(Company).where(
+                Company.id == contact_in.company_id, Company.is_deleted.is_(False)
+            )
             company_res = await db.execute(company_stmt)
             if not company_res.scalar_one_or_none():
                 raise HTTPException(
@@ -186,7 +197,9 @@ class ContactService:
         company_names_by_id: dict[uuid.UUID, str] = {}
         if company_ids:
             comp_res = await db.execute(
-                select(Company.id, Company.name).where(Company.id.in_(company_ids))
+                select(Company.id, Company.name).where(
+                    Company.id.in_(company_ids), Company.is_deleted.is_(False)
+                )
             )
             company_names_by_id = {row.id: row.name for row in comp_res.all()}
             for cid in company_ids:
@@ -197,13 +210,17 @@ class ContactService:
                     )
 
         # 2. Preload existing identity keys in the workspace once (O(1) per row lookup)
-        existing_stmt = select(
-            Contact.first_name,
-            Contact.last_name,
-            Contact.email,
-            Contact.phone,
-            Company.name.label("linked_company_name"),
-        ).outerjoin(Company, Contact.company_id == Company.id)
+        existing_stmt = (
+            select(
+                Contact.first_name,
+                Contact.last_name,
+                Contact.email,
+                Contact.phone,
+                Company.name.label("linked_company_name"),
+            )
+            .outerjoin(Company, Contact.company_id == Company.id)
+            .where(Contact.is_deleted.is_(False))
+        )
 
         if workspace:
             existing_stmt = existing_stmt.where(Contact.company_name == workspace)
@@ -356,7 +373,9 @@ class ContactService:
 
         if "company_id" in update_data:
             if update_data["company_id"] is not None:
-                company_stmt = select(Company).where(Company.id == update_data["company_id"])
+                company_stmt = select(Company).where(
+                    Company.id == update_data["company_id"], Company.is_deleted.is_(False)
+                )
                 company_res = await db.execute(company_stmt)
                 company_obj = company_res.scalar_one_or_none()
                 if not company_obj:
@@ -385,6 +404,21 @@ class ContactService:
 
     @staticmethod
     async def delete_contact(db: AsyncSession, contact: Contact) -> None:
-        """Delete a contact."""
-        await db.delete(contact)
+        """Soft-delete a contact by setting is_deleted=True and deleted_at."""
+        contact.is_deleted = True
+        contact.deleted_at = datetime.now(timezone.utc)
         await db.flush()
+
+    @staticmethod
+    async def restore_contact(db: AsyncSession, contact: Contact) -> Contact:
+        """Restore a previously soft-deleted contact."""
+        contact.is_deleted = False
+        contact.deleted_at = None
+        await db.flush()
+        restored = await ContactService.get_contact_by_id(db, contact.id)
+        if not restored:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to retrieve restored contact",
+            )
+        return restored

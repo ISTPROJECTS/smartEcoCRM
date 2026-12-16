@@ -160,8 +160,8 @@ async def update_deal(
 @router.delete(
     "/{deal_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete deal",
-    description="Permanently delete a deal from the pipeline.",
+    summary="Soft-delete deal",
+    description="Soft-delete a deal from the pipeline (sets is_deleted=True and deleted_at).",
 )
 async def delete_deal(
     deal_id: uuid.UUID,
@@ -176,3 +176,26 @@ async def delete_deal(
         )
     await DealService.delete_deal(db=db, deal=deal)
     return None
+
+
+@router.post(
+    "/{deal_id}/restore",
+    response_model=DealResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Restore soft-deleted deal",
+    description="Restore a previously soft-deleted deal back into the active pipeline.",
+)
+async def restore_deal(
+    deal_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    deal = await DealService.get_deal_by_id(
+        db=db, deal_id=deal_id, current_user=current_user, include_deleted=True
+    )
+    if not deal or not deal.is_deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Deleted deal with ID '{deal_id}' not found",
+        )
+    return await DealService.restore_deal(db=db, deal=deal)

@@ -4,6 +4,12 @@ import {
   ActivityListResponse,
   ActivityUpdateInput,
   AuthResponse,
+  BackupFrequency,
+  BackupOverview,
+  BackupRecord,
+  BackupSettings,
+  BackupStorageStatus,
+  RecoveryLog,
   Company,
   CompanyCreateInput,
   CompanyListResponse,
@@ -690,6 +696,50 @@ export const api = {
     return request<SubscriptionOverview>("/api/v1/subscriptions/cancel", {
       method: "POST",
       body: JSON.stringify({ cancel_at_period_end }),
+    });
+  },
+
+  // Admin Backup & Recovery
+  async getBackupOverview(): Promise<BackupOverview> {
+    return request<BackupOverview>("/api/v1/admin/backups/overview");
+  },
+
+  async createBackup(data: { name?: string; description?: string }): Promise<BackupRecord> {
+    return request<BackupRecord>("/api/v1/admin/backups", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async deleteBackup(backupId: string): Promise<void> {
+    return request<void>(`/api/v1/admin/backups/${backupId}`, {
+      method: "DELETE",
+    });
+  },
+
+  async restoreBackup(backupId: string): Promise<RecoveryLog> {
+    return request<RecoveryLog>(`/api/v1/admin/backups/${backupId}/restore`, {
+      method: "POST",
+    });
+  },
+
+  async updateBackupSettings(data: {
+    auto_enabled: boolean;
+    frequency: BackupFrequency;
+    scheduled_time: string;
+    timezone: string;
+    retention_days: number;
+    notify_on_failure: boolean;
+  }): Promise<BackupSettings> {
+    return request<BackupSettings>("/api/v1/admin/backups/settings", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async testBackupStorage(): Promise<BackupStorageStatus> {
+    return request<BackupStorageStatus>("/api/v1/admin/backups/storage/test", {
+      method: "POST",
     });
   },
 };

@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,6 +10,7 @@ from backend.app.api.v1.endpoints.health import router as health_router
 from backend.app.core.config import settings
 from backend.app.core.limiter import limiter
 from backend.app.db.session import engine
+from backend.app.services.backup_service import run_backup_scheduler_loop
 
 
 @asynccontextmanager
@@ -25,9 +27,17 @@ async def lifespan(app: FastAPI):
         except Exception:
             pass
 
-    yield
-    # Dispose of engine connection pool on shutdown
-    await engine.dispose()
+    scheduler_task = asyncio.create_task(run_backup_scheduler_loop())
+    try:
+        yield
+    finally:
+        scheduler_task.cancel()
+        try:
+            await scheduler_task
+        except asyncio.CancelledError:
+            pass
+        # Dispose of engine connection pool on shutdown
+        await engine.dispose()
 
 
 is_production = settings.ENVIRONMENT.lower() == "production"

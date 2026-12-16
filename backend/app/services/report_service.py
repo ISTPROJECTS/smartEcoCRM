@@ -344,7 +344,7 @@ class ReportService:
 
         deal_stmt = (
             select(Deal)
-            .where(*deal_conditions)
+            .where(Deal.is_deleted.is_(False), *deal_conditions)
             .options(selectinload(Deal.stage))
             .order_by(Deal.updated_at.desc())
         )
@@ -416,7 +416,7 @@ class ReportService:
 
         contact_stmt = (
             select(Contact)
-            .where(*contact_filter)
+            .where(Contact.is_deleted.is_(False), *contact_filter)
             .options(selectinload(Contact.company))
             .order_by(Contact.created_at.desc())
         )
@@ -425,7 +425,7 @@ class ReportService:
 
         company_stmt = (
             select(Company)
-            .where(*company_filter)
+            .where(Company.is_deleted.is_(False), *company_filter)
             .order_by(Company.created_at.desc())
         )
         company_res = await db.execute(company_stmt)
