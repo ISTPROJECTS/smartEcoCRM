@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   User as UserIcon,
+  UserPlus,
   LogOut,
   BarChart3,
   CreditCard,
@@ -40,6 +41,7 @@ interface SidebarProps {
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { label: "Leads", href: "/leads", icon: UserPlus },
   { label: "Deals", href: "/deals", icon: Briefcase },
   { label: "Contacts", href: "/contacts", icon: Users },
   { label: "Companies", href: "/companies", icon: Building2 },

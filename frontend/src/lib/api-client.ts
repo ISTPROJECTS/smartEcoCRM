@@ -10,6 +10,10 @@ import {
   BackupSettings,
   BackupStorageStatus,
   RecoveryLog,
+  Lead,
+  LeadCreateInput,
+  LeadListResponse,
+  LeadUpdateInput,
   Company,
   CompanyCreateInput,
   CompanyListResponse,
@@ -739,6 +743,61 @@ export const api = {
 
   async testBackupStorage(): Promise<BackupStorageStatus> {
     return request<BackupStorageStatus>("/api/v1/admin/backups/storage/test", {
+      method: "POST",
+    });
+  },
+
+  // Leads
+  async getLeads(params?: {
+    skip?: number;
+    limit?: number;
+    search?: string;
+    status?: string;
+    source?: string;
+    priority?: string;
+    sort_order?: "asc" | "desc";
+  }): Promise<LeadListResponse> {
+    const query = new URLSearchParams();
+    if (params?.skip !== undefined) query.set("skip", String(params.skip));
+    if (params?.limit !== undefined) query.set("limit", String(params.limit));
+    if (params?.search) query.set("search", params.search);
+    if (params?.status && params.status !== "all") query.set("status", params.status);
+    if (params?.source && params.source !== "all") query.set("source", params.source);
+    if (params?.priority && params.priority !== "all") query.set("priority", params.priority);
+    if (params?.sort_order) query.set("sort_order", params.sort_order);
+    const qs = query.toString();
+    return request<LeadListResponse>(`/api/v1/leads${qs ? `?${qs}` : ""}`);
+  },
+
+  async createLead(data: LeadCreateInput): Promise<Lead> {
+    return request<Lead>("/api/v1/leads", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async updateLead(leadId: string, data: LeadUpdateInput): Promise<Lead> {
+    return request<Lead>(`/api/v1/leads/${leadId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+  },
+
+  async deleteLead(leadId: string): Promise<void> {
+    return request<void>(`/api/v1/leads/${leadId}`, {
+      method: "DELETE",
+    });
+  },
+
+  async bulkDeleteLeads(ids: string[]): Promise<{ deleted_count: number; message: string }> {
+    return request<{ deleted_count: number; message: string }>("/api/v1/leads/bulk-delete", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    });
+  },
+
+  async convertLead(leadId: string): Promise<Lead> {
+    return request<Lead>(`/api/v1/leads/${leadId}/convert`, {
       method: "POST",
     });
   },

@@ -10,6 +10,7 @@ from backend.app.models.activity import Activity
 from backend.app.models.form_config import FormConfig
 from backend.app.models.subscription import Subscription
 from backend.app.models.backup import BackupRecord, BackupSetting, RecoveryLog
+from backend.app.models.lead import Lead
 
 __all__ = [
     "Base",
@@ -27,5 +28,6 @@ __all__ = [
     "BackupRecord",
     "BackupSetting",
     "RecoveryLog",
+    "Lead",
 ]
 

@@ -14,6 +14,7 @@ interface TopNavProps {
 
 const ROUTE_CONFIG: Record<string, { title: string; badge: string }> = {
   "/dashboard": { title: "Dashboard", badge: "Executive Overview" },
+  "/leads": { title: "Leads", badge: "Incoming Prospects" },
   "/deals": { title: "Deals", badge: "General Pipeline" },
   "/contacts": { title: "Contacts", badge: "Customer Directory" },
   "/companies": { title: "Companies", badge: "Organization Accounts" },

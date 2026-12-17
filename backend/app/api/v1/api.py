@@ -11,6 +11,7 @@ from backend.app.api.v1.endpoints import (
     deals,
     form_configs,
     health,
+    leads,
     lookups,
     pipeline_stages,
     reports,
@@ -36,6 +37,12 @@ api_router.include_router(
     deals.router,
     prefix="/deals",
     tags=["Deals"],
+    dependencies=protected_deps,
+)
+api_router.include_router(
+    leads.router,
+    prefix="/leads",
+    tags=["Leads"],
     dependencies=protected_deps,
 )
 api_router.include_router(

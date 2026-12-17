@@ -702,3 +702,55 @@ export interface BackupOverview {
   backups: BackupRecord[];
   recoveries: RecoveryLog[];
 }
+
+export interface Lead {
+  id: string;
+  lead_title: string;
+  lead_source: string;
+  lead_status: string;
+  lead_priority: string;
+  notes?: string | null;
+  responsible_user_id?: string | null;
+  responsible_user_name?: string | null;
+  contact_id?: string | null;
+  contact_name?: string | null;
+  contact_email?: string | null;
+  contact_phone?: string | null;
+  contact_job_title?: string | null;
+  company_id?: string | null;
+  company_name?: string | null;
+  company_industry?: string | null;
+  company_website?: string | null;
+  converted_deal_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeadCreateInput {
+  lead_title: string;
+  lead_source: string;
+  lead_status: string;
+  lead_priority?: string;
+  responsible_user_id?: string | null;
+  contact_id: string;
+  company_id?: string | null;
+  notes?: string | null;
+}
+
+export interface LeadUpdateInput {
+  lead_title?: string;
+  lead_source?: string;
+  lead_status?: string;
+  lead_priority?: string;
+  responsible_user_id?: string | null;
+  contact_id?: string | null;
+  company_id?: string | null;
+  notes?: string | null;
+}
+
+export interface LeadListResponse {
+  items: Lead[];
+  total: number;
+  skip: number;
+  limit: number;
+}
